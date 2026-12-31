@@ -1,0 +1,39 @@
+name: A game's result
+description: You tried a game, whether it worked or not. The settings page can fill in a report for you
+body:
+  - type: markdown
+    attributes:
+      value: Please do not attach or link files of Sony's or of a game, or code from them.
+  - type: input
+    id: game
+    attributes:
+      label: Game, version and title id
+      placeholder: "FF7 Rebirth, 01.080, PPSA08668, original or backport"
+    validations:
+      required: true
+  - type: input
+    id: console
+    attributes:
+      label: Console, firmware, and which build of the payload
+      placeholder: "base PS5, 14.42, sha256 of qssr-bridge.elf or the commit"
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened
+      description: What you did, for how long, in which graphics mode, and what other mods or payloads were loaded. Did it say "QSSR ON"? How does it look and run with QSSR on and off?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: The whole log
+      description: /data/qssr-bridge/log.txt
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Pictures of the same place, QSSR on and off

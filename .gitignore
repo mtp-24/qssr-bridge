@@ -1,0 +1,10 @@
+build/
+*.elf
+*.self
+*.prx
+*.sprx
+*.bin
+*.o
+*.log
+__pycache__/
+.DS_Store

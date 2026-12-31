@@ -1,0 +1,368 @@
+<!doctype html>
+<!-- The settings page. One file, nothing from the internet. SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QSSR Bridge</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { /* first for browsers without light-dark() */
+    --back: #101216; --card: #1a1d23; --text: #eceef2; --soft: #9aa2b1;
+    --line: #2e333d; --mark: #8ab4ff; --on-mark: #0c1424; --bad: #ffb4ab;
+  }
+  @supports (color: light-dark(#000, #fff)) { :root {
+    color-scheme: light dark;
+    --back: light-dark(#f3f4f6, #101216); --card: light-dark(#fff, #1a1d23);
+    --text: light-dark(#16181d, #eceef2); --soft: light-dark(#5b6270, #9aa2b1);
+    --line: light-dark(#d9dce3, #2e333d); --mark: light-dark(#0b57d0, #8ab4ff);
+    --on-mark: light-dark(#fff, #0c1424); --bad: light-dark(#b3261e, #ffb4ab);
+  } }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; padding: 20px 16px 40px; max-width: 560px; background: var(--back); color: var(--text);
+    font: 16px/1.45 system-ui, sans-serif;
+  }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  h2 { font-size: 18px; margin: 0; }
+  h3 { font-size: 14px; font-weight: 600; color: var(--soft); margin: 28px 0 10px; }
+  p { margin: 0; }
+  .soft { color: var(--soft); font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  .playing { border: 2px solid var(--mark); }
+  .rate { font-size: 40px; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; margin-top: 10px; }
+  .rate small { font-size: 16px; font-weight: 400; color: var(--soft); }
+  .row { margin-top: 14px; }
+  .name { display: flex; justify-content: space-between; font-size: 14px; color: var(--soft); margin-bottom: 6px; }
+  .picks { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .picks button {
+    flex: 1; min-height: 44px; padding: 6px 4px; border: 0; border-left: 1px solid var(--line); background: none;
+    color: var(--text); font: inherit; font-size: 15px;
+  }
+  .picks button:first-child { border-left: 0; }
+  .picks button[aria-pressed=true] { background: var(--mark); color: var(--on-mark); font-weight: 600; }
+  .picks small { display: block; font-size: 12px; font-weight: 400; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--mark); outline-offset: -3px; }
+  input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--mark); }
+  #trouble { color: var(--bad); margin-bottom: 12px; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+  li:first-child { border-top: 0; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .buttons > * {
+    flex: 1 1 140px; min-height: 44px; padding: 10px; border: 1px solid var(--mark); border-radius: 10px; background: none;
+    color: var(--mark); font: inherit; font-size: 15px; font-weight: 600; text-align: center; text-decoration: none;
+  }
+  a:focus-visible, textarea:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+  textarea {
+    width: 100%; height: 160px; margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--back); color: var(--text); font: 13px/1.5 ui-monospace, monospace; resize: vertical;
+  }
+  textarea.short { height: 72px; margin-top: 6px; font: inherit; font-size: 15px; }
+  #direct label { display: block; margin-top: 12px; }
+  .buttons button:disabled { opacity: .5; }
+  #sent { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; }
+  #sent.bad { border-color: var(--mark); }
+  summary { min-height: 44px; margin-top: 8px; padding: 10px 0; cursor: pointer; color: var(--mark); font-size: 15px; }
+  .small { font-size: 13px; }
+  .small a { color: var(--mark); }
+  [hidden] { display: none !important; }
+</style>
+<h1>QSSR Bridge</h1>
+<p id="trouble" role="status" hidden></p>
+<section class="card playing" id="new" hidden>
+  <h2 id="new-title"></h2>
+  <p class="soft" id="new-text"></p>
+  <div class="buttons" id="again" hidden><button type="button">Try again</button></div>
+</section>
+<main id="games"></main>
+<h3>Last messages</h3>
+<div class="card"><ul id="messages"></ul></div>
+<h3>Tell us how it went</h3>
+<section class="card">
+  <div id="direct" hidden>
+    <p class="soft">Your report helps us support more games and firmwares. No account needed.</p>
+    <label for="note">Anything to add? (optional)</label>
+    <textarea id="note" class="short" maxlength="1000" placeholder="What looked good or wrong, other mods, a backport or not"></textarea>
+    <div class="buttons">
+      <button id="send-works" type="button">It works</button>
+      <button id="send-wrong" type="button">Something is wrong</button>
+    </div>
+    <p id="sent" role="status" hidden></p>
+  </div>
+  <p class="soft" id="on-github">This opens a report on GitHub with the text below filled in. Nothing is sent until you submit it
+    there. No GitHub account? Copy it and post it where you got QSSR Bridge.</p>
+  <div class="buttons" id="github-buttons">
+    <a id="works" target="_blank" rel="noopener noreferrer">It works</a>
+    <a id="wrong" target="_blank" rel="noopener noreferrer">Something is wrong</a>
+  </div>
+  <details id="shown" open>
+    <summary>See the report</summary>
+    <textarea id="report" readonly spellcheck="false" aria-label="The report"></textarea>
+    <div class="buttons"><button id="copy" type="button">Copy</button></div>
+  </details>
+  <p class="soft small" id="privacy" hidden>When you tap, this text, your note, your answer and the time go to a private inbox at
+    Sentry, a service for problem reports. Only the makers of QSSR Bridge read it. We don't ask for your name or PSN account.
+    Sentry also sees what every website sees: your internet address, your kind of browser and device, and the address of this page, which
+    works only in your home. It is set to keep neither your internet address nor the place it points to. You can also
+    <a id="github" target="_blank" rel="noopener noreferrer">report on GitHub</a>.</p>
+</section>
+<script>
+"use strict";
+const ISSUES = "https://github.com/mtp-24/qssr-bridge/issues/new";
+/* Where reports go: the DSN of our Sentry project. It is made to be public, and can only be used to send. Empty: only GitHub. */
+const DSN = "https://6fa5bb0d2de935a8bccee4325a60742d@o4512695579246592.ingest.us.sentry.io/4512695597793280";
+const $ = id => document.getElementById(id);
+const cards = new Map();
+let asked = 0, changing = 0, lost = "", order = "";
+
+function make(tag, name, text) {
+  const e = document.createElement(tag);
+  if (name) e.className = name;
+  if (text) e.textContent = text;
+  return e;
+}
+function trouble(text) {
+  $("trouble").textContent = text;
+  $("trouble").hidden = !text;
+}
+
+/* Only the answer to the newest question counts: an older one may show what was before a change. */
+async function ask(address, how) {
+  const mine = ++asked;
+  try {
+    const stop = AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
+    const r = await fetch(address, {cache: "no-store", signal: stop, ...how});
+    if (!r.ok && r.status !== 507) throw r.status;
+    const data = await r.json();
+    if (mine !== asked) return;
+    draw(data);
+    /* what became of a change stays until the next one */
+    if (how) lost = r.status === 507 ? "The PS5 could not save your last change. Is there free space?" : "";
+    trouble(lost);
+  } catch (e) {
+    if (mine !== asked) return;
+    const text = typeof e === "number" ? "The PS5 did not accept this. Reload the page and try again."
+      : how ? "No answer from the PS5, so your last change may be lost. Please check it."
+      : "No answer from the PS5. While a game starts this is normal, in GTA 6 for some minutes.";
+    if (how) lost = text;
+    trouble(text);
+  }
+}
+async function change(title, name, value) {
+  changing++;
+  await ask(`/set?title=${title}&name=${name}&value=${value}`, {method: "POST", headers: {"X-QSSR": "1"}});
+  changing--;
+}
+
+/* options: [value, text]; `usual` is the value that is marked as suggested */
+function picks(label, options, usual, choose) {
+  const row = make("div", "row"), group = make("div", "picks");
+  const name = make("div", "name", label);
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", label);
+  const buttons = options.map(([value, text]) => {
+    const b = make("button", "", text);
+    b.type = "button";
+    if (value === usual) b.append(make("small", "", "Suggested"));
+    b.onclick = () => { show(value); choose(value); };
+    group.append(b);
+    return [value, b];
+  });
+  const show = is => buttons.forEach(([v, b]) => b.setAttribute("aria-pressed", v === is));
+  row.append(name, group);
+  return {row, show};
+}
+
+function card(g) {
+  const box = make("section", "card"), top = make("div");
+  const c = {box, top};
+  c.what = make("p", "soft");
+  c.rate = make("p", "rate");
+  c.facts = make("p", "soft");
+  c.on = picks("QSSR", [[1, "On"], [0, "Off"]], g.usual, v => change(g.title, "on", v));
+  top.append(make("h2", "", g.name), c.what, c.rate, c.facts);
+  box.append(top, c.on.row);
+  if (g.sizes.length > 1) {
+    const sizes = [...g.sizes].sort((a, b) => a - b); /* the usual one comes first in g.sizes */
+    c.size = picks("The game draws at", sizes.map(s => [s, s === g.stock ? `Stock ${s}p` : `${s}p`]), g.sizes[0],
+      v => change(g.title, "size", v));
+    box.append(c.size.row);
+  }
+  const row = make("div", "row"), name = make("label", "name", "Sharpness");
+  c.percent = make("output");
+  c.slider = make("input");
+  Object.assign(c.slider, {type: "range", min: 0, max: 100, step: 10, id: "s" + g.title});
+  name.htmlFor = c.slider.id;
+  name.append(c.percent);
+  c.slider.oninput = () => { c.held = true; c.percent.textContent = c.slider.value + " %"; };
+  c.slider.onchange = () => { c.held = false; change(g.title, "sharpness", c.slider.value); };
+  /* let go where it was: then there is no change event, which otherwise comes first */
+  for (const e of ["pointerup", "pointercancel", "blur"])
+    c.slider.addEventListener(e, () => setTimeout(() => { c.held = false; }));
+  row.append(name, c.slider);
+  c.buttons = picks("Controller buttons (hold L3, then D-pad)", [[1, "On"], [0, "Off"]], 1,
+    v => change(g.title, "buttons", v));
+  box.append(row, c.buttons.row);
+  return c;
+}
+
+/* ---- a new firmware, and the report ---- */
+const NEW = {
+  new: ["Open a PS5 game that is not a backport", "Save your games first. The game is only looked at, to see whether QSSR can work here. Nothing in it is changed."],
+  passed: ["not confirmed yet", "All that QSSR needs is there, so it may run. Your report below helps to confirm it."],
+  failed: ["QSSR stays off", "Please report this below: it tells us what is missing. You can look again with another game."],
+  stopped: ["QSSR stays off", "During the last try the console stopped, a game ended badly, or the console was switched off with a game open. If it was not switched off, please report it below before you try again."],
+};
+function firmware(f) {
+  const text = NEW[f.state];
+  $("new").hidden = !text;
+  if (!text) return;
+  $("new-title").textContent = `Firmware ${f.version}: ${text[0]}`;
+  $("new-text").textContent = text[1] + (f.result ? ` Last result: ${f.result}.` : "");
+  $("again").hidden = f.state !== "failed" && f.state !== "stopped";
+}
+$("again").firstElementChild.onclick = () => change("firmware", "again", 1);
+
+function report(data) {
+  const f = data.firmware, l = data.live, out = [`QSSR Bridge ${data.version}, firmware ${f.version} (${f.state})`];
+  if (f.result) out.push(`Result: ${f.result}`);
+  if (l) {
+    const g = data.games.find(g => g.title === l.title);
+    out.push(`${g ? g.name : ""} ${l.title}: ${l.what}, ${l.rate < 0 ? "no" : l.rate} fps, drawn at ${l.lines || "?"}p, ` +
+      `${l.refused} frames refused, sharpness ${g ? g.sharpness : "?"} %`);
+  }
+  /* not the page's own address: that is of the reader's home */
+  const messages = data.messages.filter(m => !m.includes("http"));
+  if (messages.length) out.push("", "Last messages, newest first:", ...messages.map(m => "- " + m));
+  if (f.report.length) out.push("", "The look at this firmware:", ...f.report);
+  return out.join("\n");
+}
+function link(title, text) {
+  const make = t => `${ISSUES}?title=${encodeURIComponent(title)}&body=${encodeURIComponent("```\n" + t +
+    "\n```\n\nWhat I saw (how it looks and runs with QSSR on and off, other mods, a backport or not):\n")}`;
+  let t = text;
+  while (make(t).length > 4500 && t.length > 200) /* longer addresses are refused, first of all where one has to sign in */
+    t = t.slice(0, t.lastIndexOf("\n", t.length - 60)) + "\n(cut here: please paste the whole report)";
+  return make(t);
+}
+let now = null; /* the last answer of the console */
+function tell(data) {
+  now = data;
+  $("direct").hidden = $("privacy").hidden = !DSN; /* not before there is something to send */
+  const text = report(data), box = $("report");
+  if (text === box.value) return;
+  if (document.activeElement !== box) box.value = text; /* keeps what is being selected */
+  const what = `firmware ${data.firmware.version}` + (data.live ? `, ${data.live.title}` : "");
+  $("works").href = link(`Works: ${what}`, text);
+  $("github").href = link(`Report: ${what}`, text);
+  $("wrong").href = link(`Problem: ${what}`, text);
+}
+/* the other ways to report: when there is no DSN, or sending failed */
+function fallback(on) {
+  $("on-github").hidden = $("github-buttons").hidden = !on;
+  $("shown").open = on; /* with Copy */
+}
+async function send(result) {
+  if (!now) return;
+  const f = now.firmware, game = now.live ? now.live.title : "none", to = new URL(DSN), note = $("note").value;
+  const id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+  const time = new Date().toISOString(), says = (text, bad) => {
+    $("sent").textContent = text;
+    $("sent").className = bad ? "bad" : "good";
+    $("sent").hidden = false;
+  };
+  const event = {
+    event_id: id, timestamp: time, platform: "other", level: result === "Works" ? "info" : "error",
+    release: `qssr-bridge@${now.version}`, logger: "settings page",
+    message: `${result}: firmware ${f.version}, ${game}`,
+    fingerprint: [result, f.version, game], /* the same answers are counted together */
+    tags: { result, firmware: f.version, state: f.state, game },
+    extra: { note: note.trim(), report: $("report").value.split("\n") },
+    sdk: { name: "qssr-bridge.page", version: now.version, settings: { infer_ip: "never" } },
+  };
+  const body = [{ event_id: id, sent_at: time }, { type: "event" }, event].map(x => JSON.stringify(x)).join("\n");
+  const buttons = [$("send-works"), $("send-wrong")];
+  for (const b of buttons) b.disabled = true;
+  says("Sending\u2026");
+  let bad = "";
+  const stop = new AbortController(), late = setTimeout(() => stop.abort(), 15000);
+  try {
+    const answer = await fetch(`https://${to.host}/api${to.pathname}/envelope/?sentry_version=7&sentry_key=${to.username}`,
+      { method: "POST", body, credentials: "omit", referrerPolicy: "no-referrer", signal: stop.signal });
+    if (!answer.ok) bad = answer.status === 429 ? "Too many reports arrived just now." : "The report was not accepted.";
+  } catch { bad = "The report could not be sent. Is this device online, or does an ad blocker stop it?"; }
+  clearTimeout(late);
+  if (bad) {
+    says(`${bad} Please try again later, or report it in one of the ways below.`, true);
+    fallback(true);
+    for (const b of buttons) b.disabled = false;
+    return;
+  }
+  fallback(false);
+  says(`Sent. Thank you! Report number: ${id.slice(0, 8)}`);
+  if ($("note").value === note) $("note").value = ""; /* not what was typed meanwhile */
+  setTimeout(() => { for (const b of buttons) b.disabled = false; }, 10000); /* not twice by accident */
+}
+$("send-works").onclick = () => send("Works");
+$("send-wrong").onclick = () => send("Problem");
+fallback(!DSN);
+$("copy").onclick = async () => {
+  let ok = true;
+  try {
+    await navigator.clipboard.writeText($("report").value);
+  } catch { /* browsers offer that only on https pages */
+    $("report").focus();
+    $("report").select();
+    ok = document.execCommand("copy");
+    if (ok) $("report").blur();
+  }
+  $("copy").textContent = ok ? "Copied" : "Select the text and copy it";
+  setTimeout(() => { $("copy").textContent = "Copy"; }, 3000);
+};
+
+function draw(data) {
+  firmware(data.firmware);
+  tell(data);
+  const live = data.live, playing = live ? live.title : "";
+  const games = [...data.games].sort((a, b) => (b.title === playing) - (a.title === playing));
+  const now = playing + games.map(g => g.title);
+  for (const g of games) {
+    if (!cards.has(g.title)) cards.set(g.title, card(g));
+    const c = cards.get(g.title), runs = g.title === playing;
+    c.on.show(g.on);
+    c.buttons.show(g.buttons);
+    if (c.size) c.size.show(g.size);
+    if (!c.held) {
+      c.slider.value = g.sharpness;
+      c.percent.textContent = g.sharpness + " %";
+    }
+    c.box.classList.toggle("playing", runs);
+    c.rate.hidden = c.facts.hidden = !runs;
+    c.what.textContent = !runs ? "Used the next time you open it"
+      : live.waits ? "Changing…" : live.what;
+    if (!runs) continue;
+    c.rate.textContent = live.rate < 0 ? "–" : live.rate;
+    c.rate.append(make("small", "", live.rate >= 0 ? " fps"
+      : live.what === "QSSR is on" ? " measuring" : " frame rate only while QSSR is on"));
+    const facts = [];
+    if (live.lines) facts.push(`drawn at ${live.lines}p`);
+    facts.push(live.refused ? `${live.refused} frames refused` : "no frame refused");
+    if (live.left === 0) facts.push("no more size changes until you reopen the game");
+    else if (live.left > 0) facts.push(`${live.left} size changes left`);
+    c.facts.textContent = facts.join(" · ");
+  }
+  if (now !== order) {
+    order = now;
+    $("games").replaceChildren(...games.map(g => cards.get(g.title).box));
+    if (playing) $("games").firstChild.after(make("h3", "", "Other games"));
+  }
+  $("messages").replaceChildren(...(data.messages.length ? data.messages : ["None yet"]).map(m => make("li", "", m)));
+}
+
+async function follow() {
+  if ((!order || !document.hidden) && !changing) await ask("/state");
+  setTimeout(follow, 1000);
+}
+follow();
+</script>
+</html>

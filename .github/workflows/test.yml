@@ -1,0 +1,13 @@
+# What needs neither Sony's files nor the PS5 SDK. The agents and the starter are x86-64 code.
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install llvm lld
+      - run: softwareupdate --install-rosetta --agree-to-license
+      - run: make test

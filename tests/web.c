@@ -1,0 +1,65 @@
+/* The settings page's server with a pretend game, for tests/web.py and for a look at the page in a
+ * browser: build/tests/web [title]. SPDX-License-Identifier: GPL-3.0-or-later */
+#include "../payload/firmware.h"
+#include "../payload/log.h"
+#include "../payload/menu.h"
+#include "../payload/web.h"
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+int sceKernelSendNotificationRequest(int device, void *n, size_t size, int blocking) {
+  (void)device, (void)n, (void)size, (void)blocking;
+  return 0;
+}
+
+/* argument 2 "lacks": a firmware that lacks something */
+static firmware_facts firmware = {.version = "14.42"};
+const firmware_facts *firmware_look(void) {
+  return &firmware;
+}
+void firmware_again(void) {
+  firmware.state = FIRMWARE_NEW;
+}
+
+static qb_state state = {.step = QB_READY, .want = 1, .drawing = 1, .height = 1080, .width = 1920};
+static menu_live live = {.state = &state, .rate = 41};
+
+static int change(qb_settings s) {
+  live.chosen = settings_merge(live.chosen, s);
+  if (s.on >= 0)
+    state.want = state.drawing = (uint32_t)s.on;
+  if (s.size > 0)
+    state.height = (uint32_t)s.size, state.size_changes++;
+  return settings_save(live.game->title, live.game->name, live.chosen);
+}
+
+int main(int n, char **arg) {
+  signal(SIGPIPE, SIG_IGN);
+  if (log_open())
+    return 1;
+  live.chosen = QB_NOT_CHOSEN;
+  for (int i = 0; n > 1 && qb_games[i]; i++)
+    if (!strcmp(qb_games[i]->title, arg[1]))
+      live.game = qb_games[i];
+  if (n > 2 && !strcmp(arg[2], "lacks"))
+    firmware = (firmware_facts){FIRMWARE_FAILED, "4.03", "something is missing",
+                                "line \"one\"\nmissing: +R3\\/<b>\nlast"};
+  else if (n >
+           2) /* any other second word: QSSR could not be set up, with a change still on its way */
+    state.step = QB_FAILED, live.waits = 1;
+  menu_game(live.game ? &live : 0, change);
+  tell("a \"message\" with <b>marks</b> and a \\");
+  for (;;) { /* until whoever started it closes our input; a byte there is a game that starts */
+    struct pollfd in = {.fd = 0, .events = POLLIN};
+    char c;
+    web_wait(50);
+    if (poll(&in, 1, 0) > 0) {
+      if (read(0, &c, 1) <= 0)
+        return 0;
+      sleep(6);
+    }
+  }
+}
