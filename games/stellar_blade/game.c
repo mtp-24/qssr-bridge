@@ -39,6 +39,7 @@ static void fill_state(void *state, const uint64_t *real) {
 const qb_game qb_game_stellar_blade = {
     .name = "Stellar Blade",
     .title = "PPSA13195",
+    .other_titles = {"PPSA13196", "PPSA13197", "PPSA13198"},
     .version = SB_VERSION,
     .imports = SB_IMPORTS,
     .spare_off = SB_SPARE,

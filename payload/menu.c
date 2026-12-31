@@ -87,6 +87,8 @@ static void add_live(text *t) {
   uint32_t most = live->game->most_size_changes;
   add(t, ",\"live\":{\"title\":");
   add_string(t, live->game->title);
+  add(t, ",\"runs\":"); /* for the report */
+  add_string(t, live->title);
   add(t, ",\"what\":");
   add_string(t, what_happens(s));
   add(t, ",\"rate\":%d,\"lines\":%u,\"refused\":%u,\"waits\":%d,\"left\":%d}", live->rate,

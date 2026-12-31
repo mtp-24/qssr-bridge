@@ -617,7 +617,19 @@ int firmware_asks(void) {
 void firmware_again(void) {
 }
 
+const char *firmware_suits_game(unsigned *stand_ins, int *is_certain) {
+  *stand_ins = getenv("STAND_INS") ? (unsigned)atoi(getenv("STAND_INS")) : 0;
+  *is_certain = is("old-graphics");
+  if (is("closed-in-check"))
+    running = 0;
+  return is("old-graphics")      ? "too old for QSSR"
+         : is("closed-in-check") ? "the game was closed"
+         : is("unsure")          ? "can't be read"
+                                 : 0;
+}
+
 static int refused_is_open, looked_while_refused;
+static int is_other_region; /* the game has the title id of another region */
 int process_find(const char *const *titles, char title[TITLE_LEN + 1], char other[TITLE_LEN + 1]) {
   static int asked;
   other[0] = 0;
@@ -630,7 +642,7 @@ int process_find(const char *const *titles, char title[TITLE_LEN + 1], char othe
   }
   int known = 0;
   for (int i = 0; titles[i]; i++)
-    known |= !strcmp(titles[i], g->title);
+    known |= !strcmp(titles[i], is_other_region ? g->other_titles[0] : g->title);
   if (!opened)
     open_game();
   if (is_gta && (is("late") || is("late-cached")))
@@ -655,7 +667,7 @@ int process_find(const char *const *titles, char title[TITLE_LEN + 1], char othe
     con.agc[con.agc_init - (uint64_t)con.agc + 0x56] ^= 1;
   if (is("used-spare"))
     program[g->spare_off + QB_SPARE_LEN - 1] = 1;
-  strcpy(title, g->title);
+  strcpy(title, is_other_region ? g->other_titles[0] : g->title);
   return known ? 1234 : 0;
 }
 void process_choose(int pid, const char *title) {
@@ -762,8 +774,8 @@ long process_stack_left(uint64_t at) {
 }
 
 int mount_find(const char *title, const char *folder) {
-  (void)title, (void)folder;
-  return 0;
+  (void)folder; /* the sandbox has the name of the title that runs */
+  return strcmp(title, is_other_region ? g->other_titles[0] : g->title) ? -1 : 0;
 }
 int mount_show(const char *folder, const char *name) {
   (void)folder;
@@ -1594,6 +1606,7 @@ static void sharpness(uint64_t t) {
   close_game();
 }
 
+static int writes_before; /* in the games that ran earlier */
 static uint32_t frames_when_off;
 static uint64_t started, on_at;
 /* a chain: the games still to come */
@@ -1614,6 +1627,7 @@ static void next_game(void) {
   if (is_gta && !is("other-version")) /* that one is not the payload's doing */
     kept_size = program[0xc7a3e1 + 3], memcpy(kept_scales, program + GTA6_SCALES_AT, 18);
   opened = loaded = mounted = was_shown = 0;
+  writes_before = writes;
   program = 0; /* made anew */
   protection = 3;
   f = r = 0, started = 0, refused_is_open = 0;
@@ -1835,14 +1849,21 @@ static _Noreturn void run_chain(void) {
       check(told("closed. Ready") && !state()->refused, "and ended well");
       check(hooked() == g->nhooks, "all its hooks were in");
     } else {
-      check(!loaded && hooked() <= 0 && goes_on(), "it was refused and goes on");
+      static const qb_game *was_unsuited;
+      check(!loaded && hooked() <= 0 && (is("closed-in-check") || goes_on()),
+            "it was refused and goes on");
+      if (was_unsuited == g)
+        check(writes == writes_before, "after a start in vain the next one is left as it is");
+      if (is("now-suits"))
+        check(told("has what QSSR needs now"), "a newer library in the game is noticed");
+      was_unsuited = is("old-graphics") ? g : 0;
     }
     if (is_gta && base_runs)
       check(!not_one_upscaler, "one upscaler for each picture");
     check(!sh2_wrong && !sb_wrong && !pg_wrong, "the pretend game had nothing to complain about");
     if (!games_left || bad)
       break;
-    if (accepted)
+    if (accepted || is("closed-in-check"))
       next_game();
     else
       started = 0, refused_is_open = 1; /* act() closes it and opens the next */
@@ -1859,6 +1880,7 @@ int main(int argc, char **argv) {
     games_left = argv[2], next_of_chain();
   else
     choose(argv[2]);
+  is_other_region = argc > 4 && !strcmp(argv[4], "other-region");
   is_original = argc > 4 && !strcmp(argv[4], "original");
   number = argc > 4 ? atoi(argv[4]) : 0;
   static char other[1024];

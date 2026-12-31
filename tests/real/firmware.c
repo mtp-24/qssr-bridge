@@ -2,6 +2,7 @@
  * kernel. usage: firmware <folder with libSceAgc.sprx, libSceAgcDriver.sprx ...>. In the place of a
  * file that is not in the folder comes a library that has all. SPDX-License-Identifier:
  * GPL-3.0-or-later */
+#include "../../core/library_build.h"
 #include "../../payload/firmware_check.h"
 #include "../../payload/module.h"
 #include "../../payload/needs.h"
@@ -144,6 +145,21 @@ static uint8_t *module(const char *folder, const char *file, const char *dir, ui
   memcpy(o + 0x30, &base, 8), memcpy(o + 0x148, &tk, 8);
   return o;
 }
+/* takes a function out of every library that has it; names: what to put back */
+static int hide(uint8_t **all, const char *nid, char **names) {
+  int n = 0;
+  for (int m = 1; m < 6 && nid[0]; m++) {
+    uint64_t *t = (uint64_t *)(uintptr_t)(*(uint64_t *)(all[m] + MOD_TABLES) & 0xffffffffffffull);
+    uint8_t *symbols = (uint8_t *)(uintptr_t)(t[TAB_SYMBOLS] & 0xffffffffffffull);
+    char *text = (char *)(uintptr_t)(t[TAB_NAMES] & 0xffffffffffffull);
+    for (uint64_t i = 0; i < t[TAB_SYMBOLS_LEN] / 24 && n < 8; i++) {
+      char *name = text + *(uint32_t *)(symbols + 24 * i);
+      if (*(uint64_t *)(symbols + 24 * i + 8) && !strncmp(name, nid, 11))
+        *name ^= 1, names[n++] = name;
+    }
+  }
+  return n;
+}
 static int count;
 #define firmware_check(r, p) firmware_check(r, p, &count)
 int main(int argc, char **argv) {
@@ -190,6 +206,14 @@ int main(int argc, char **argv) {
       bad++, printf("FAIL %d although the game ended after %d\n", v, i);
     is_open_for = -1;
   }
+  for (int i = 0; i < 40; i++) { /* the same when one of our games is looked at */
+    unsigned given = 9;
+    used = 0, is_open_for = i, was_told = 0;
+    verdict v = firmware_check_game(&r, K(process), &given);
+    if (was_told != (v == CHECK_CLOSED) || given || (!i && !was_told))
+      bad++, printf("FAIL %d for a game that ended after %d\n", v, i);
+    is_open_for = -1;
+  }
   for (int i = 1; i < 6; i++) { /* one library is not there yet */
     char *path = (char *)(uintptr_t)(*(uint64_t *)(all[i] + 8) & 0xffffffffffffull), c = path[16];
     path[16] ^= 1, used = 0;
@@ -201,10 +225,37 @@ int main(int argc, char **argv) {
   if (firmware_has_graphics(&r, K(process)) != 2)
     bad++, puts("FAIL not all libraries");
   char *own = (char *)(uintptr_t)(*(uint64_t *)(all[5] + 8) & 0xffffffffffffull), was = own[5];
-  own[5] = 'X', used = 0; /* no longer in the system's folder */
-  if (firmware_check(&r, K(process)) != CHECK_OWN_LIBRARY)
-    bad++, puts("FAIL the game's own library");
+  for (int is_own = 0; is_own < 2; is_own++) { /* the graphics library is the game's own */
+    static const struct {
+      const char *nid;
+      verdict system, own, game;
+      unsigned ours;
+    } gone[] = {
+        {"", CHECK_GOOD, CHECK_GOOD, CHECK_GOOD, 0},
+        {"fxmF53LHALE", CHECK_GOOD, CHECK_GOOD, CHECK_GOOD, QB_STAND_IN_MOST},
+        {"3sssb+7Wn9M", CHECK_GOOD, CHECK_GOOD, CHECK_GOOD, QB_STAND_IN_FIND},
+        {"tU5e3f9gSiU", CHECK_GOOD, CHECK_GOOD, CHECK_GOOD, QB_STAND_IN_PRO},
+        {"BfBDZGbti7A", CHECK_OLD_GRAPHICS, CHECK_OWN_LIBRARY, CHECK_OLD_GRAPHICS, 0},
+        {"23LRUSvYu1M", CHECK_OLD_GRAPHICS, CHECK_OWN_LIBRARY, CHECK_OLD_GRAPHICS, 0},
+        {"rDMyAf1Jhug", CHECK_MISSING, CHECK_MISSING, CHECK_MISSING, 0},
+        {"wzvqT4UqKX8", CHECK_MISSING, CHECK_MISSING, CHECK_MISSING, 0},
+    };
+    own[5] = is_own ? 'X' : was; /* no longer in the system's folder */
+    for (unsigned i = 0; i < sizeof gone / sizeof *gone; i++) {
+      unsigned ours = 99;
+      char *names[8];
+      int n = hide(all, gone[i].nid, names);
+      used = 0;
+      verdict v = firmware_check(&r, K(process)), g = firmware_check_game(&r, K(process), &ours);
+      if (v != (is_own ? gone[i].own : gone[i].system) || g != gone[i].game ||
+          ours != gone[i].ours || (i && !n))
+        bad++, printf("FAIL %d, %d, %u without %s, own %d\n", v, g, ours, gone[i].nid, is_own);
+      while (n)
+        *names[--n] ^= 1;
+    }
+  }
   own[5] = was;
+  puts(bad ? "FAIL" : "ok   firmware: functions that are missing, and ours for them");
   static const char *const ours[] = {"libSceAgc.sprx", "libSceAgcDriver.prx", "libkernel.sprx",
                                      "libSceVideoOut.sprx", "libscelibcinternal.sprx"},
                            *const others[] = {"libScePlayGo.sprx",
@@ -228,6 +279,10 @@ int main(int argc, char **argv) {
         memcpy(&old, all[m] + at, 8), memcpy(all[m] + at, junk + j, 8);
         used = 0;
         firmware_check(&r, K(process));
+        unsigned given = 9;
+        used = 0;
+        if (firmware_check_game(&r, K(process), &given) != CHECK_GOOD && given)
+          bad++, puts("FAIL stand-ins for what could not be read");
         memcpy(all[m] + at, &old, 8);
       }
     }

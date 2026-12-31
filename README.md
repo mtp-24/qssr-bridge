@@ -21,13 +21,17 @@ to 53, and Stellar Blade mostly at 63 to 80 instead of 54 to 65 (the second figu
 | | 01.007 (PPSA08709) | up to 1080p, made into 4K | runs at about 60 pictures a second, December 2026 |
 | [Stellar Blade](docs/STELLAR-BLADE.md) | 01.014.001 (PPSA13195) | **Balanced mode only**: up to 1080p, made into 4K | runs, December 2026 |
 
-A game from another region has another title id and is not known yet: see [docs/ADD-A-GAME.md](docs/ADD-A-GAME.md).
+The same version from another region is accepted too, if it turns out to be the same program. Nobody has tried one yet: FF7 Rebirth PPSA08664, 08666 and 08670,
+GTA 6 PPSA01547, Silent Hill 2 PPSA08710, Stellar Blade PPSA13196, 13197 and 13198. The version must be the one in the table.
 
-Seen to work on firmware 14.42. On any other firmware the payload first looks whether all is there: see below.
+Seen to work on firmware 14.42 only. It is made to run on others too, but nobody has tried: on any other firmware the payload
+first looks whether all is there, see below.
 
 ## Use
 1. Get `libScePsmlMfsr2b.prx` from a game **you own** that comes with it. It is not in this repository, and please do
-   not ask for it or share it. Only one version of the file works for now; the payload checks it and says if yours is another.
+   not ask for it or share it. The payload checks it and says if yours does not fit. The files
+   of SDK 12.00 and 13.00 are accepted: as they are, signed for homebrew, or prepared for an older firmware. Only the one of 13.00
+   has run on a console so far. The name may also end in `.sprx`.
 2. Put it on the console at `/data/qssr-bridge/libScePsmlMfsr2b.prx`. You do this once.
 3. Send `qssr-bridge.elf`. It says "ready: open your game now", or that your firmware is new to it: see below.
 4. Open the game. QSSR switches itself on and says so, except in Pragmata, where it waits for the button. In FF7 Rebirth that is about half a minute after the game starts
@@ -47,8 +51,8 @@ games have no choice yet. The games do not see the D-pad while L3 is held. In GT
 
 ### Other firmwares
 On a firmware nobody has reported yet, the first PS5 game you open is **only looked at**: the payload reads whether the
-system has all the functions QSSR needs, and changes nothing. It takes about 15 seconds, at most a minute and a half. Use a
-game that is not a backport; any PS5 game will do.
+system has all the functions QSSR needs, and changes nothing. It takes about 15 seconds, at most a minute and a half. Best
+use one of the games above, a backport too.
 - All is there: close the game. From the next start on QSSR runs in the games above. That it *may* work is all we know then.
 - Something is missing: QSSR stays off.
 
@@ -56,7 +60,15 @@ Either way, **please report it** with the buttons on the settings page. The PS5 
 If the console stops, a game ends badly or the console
 is switched off with a game open on such a firmware, QSSR stays off there until you choose *Try again* on that page, or delete
 `/data/qssr-bridge/firmware.txt`. Reading a system this deep can always stop the
-console, so save first. No message at all after sending the payload means that the payload SDK does not know the firmware.
+console, so save first.
+
+Older firmwares lack a few functions:
+- Three small ones of the system: QSSR Bridge brings its own.
+- Newer ones of the graphics library. A backport often brings a newer copy of that library, and then QSSR may run in that game.
+  So each game is looked at again when it opens, and QSSR stays off in the ones that lack something. A game that needs no
+  backport uses the firmware's own library, which may be too old.
+
+No message at all after sending the payload means that the payload SDK does not know the firmware.
 
 ### Tell us how it went
 At the end of the settings page, tap *It works* or *Something is wrong*. That sends us the firmware, the game, its frame rate
@@ -113,6 +125,9 @@ The builds that ran on a console were made that way. A build with the SDK's main
 
 ## Add a game
 See [docs/ADD-A-GAME.md](docs/ADD-A-GAME.md) and [CONTRIBUTING.md](CONTRIBUTING.md). How it all works: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
+
+## Thanks
+To [JohninNL1](https://github.com/JohninNL1) and aucontrairemoncapitane for their help, and to everybody who sends a report.
 
 ## Licence
 GPL-3.0-or-later. Whose work this builds on: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not connected with Sony

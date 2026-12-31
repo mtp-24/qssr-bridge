@@ -223,6 +223,7 @@ static void tick(const qb_place *p, const void *state, long (*stack_left)(uint64
 const qb_game qb_game_gta6 = {
     .name = "GTA 6",
     .title = "PPSA38500",
+    .other_titles = {"PPSA01547"},
     .version = GTA6_VERSION,
     .imports = GTA6_IMPORTS,
     .spare_off = GTA6_SPARE,

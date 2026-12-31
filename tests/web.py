@@ -77,6 +77,7 @@ code, _, body = ask("GET /state")
 state = json.loads(body)
 check(code == 200 and len({g["title"] for g in state["games"]}) == len(state["games"]) == 5, "every game once")
 check(state["live"]["title"] == GTA and state["live"]["rate"] == 41, "the one that runs")
+check(state["live"]["runs"] == "PPSA00001", "and its own title id, for the report")
 check(game(state, PRAGMATA)["usual"] == 0 and game(state, GTA)["usual"] == 1, "what is suggested")
 check(game(state, PRAGMATA)["on"] == 0 and game(state, GTA)["sizes"][0] == 1080, "the usual settings")
 check('a "message" with <b>marks</b> and a \\' in state["messages"], "messages come through whole")
@@ -147,7 +148,10 @@ while time.time() < until and n < 4000 and p.poll() is None:  # more would use u
             b[at] = rnd.randrange(256)
         else:
             b = b[:at]
-    s = socket.create_connection(("127.0.0.1", port), 3)
+    try:
+        s = socket.create_connection(("127.0.0.1", port), 3)
+    except ConnectionResetError:  # the visitor before was thrown out just now
+        continue
     try:
         s.sendall(b)
         if rnd.random() < .7:

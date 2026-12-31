@@ -13,7 +13,7 @@ $CC -DQB_FOLDER='"."' -o $T/session tests/real/session.c tests/real/console_libs
 $CC -o $T/frames tests/real/frames.c tests/real/console_libs.c core/*.c games/*/game*.c payload/memory.c \
   payload/agc.c -lm || exit 1
 # the look at a new firmware, at the real libraries
-$CC -fsanitize=address,undefined -o $T/firmware tests/real/firmware.c payload/firmware_check.c payload/agc.c payload/memory.c || exit 1
+$CC -fsanitize=address,undefined -o $T/firmware tests/real/firmware.c core/*.c payload/firmware_check.c payload/agc.c payload/memory.c || exit 1
 $T/firmware "$LIBS" || exit 1
 GAMES="gta6 ff7r sh2 sh2-107 stellar pragmata"
 for g in $GAMES; do
@@ -36,24 +36,61 @@ else
 fi
 LIBS=$(cd "$LIBS" && pwd)
 export LIBS T
+# Older firmwares: the console lacks functions and ours stand in for them (QB_STAND_IN_...). Other files with
+# QSSR's library, other builds of libSceAgc. The commands stay the library's own; two at a time, they are many.
+$CC -o $T/stand_ins tests/real/stand_ins.c || exit 1
+$T/stand_ins "$LIBS/libSceLibcInternal.sprx" || exit 1
+clang -O2 -Wall -Werror -fsanitize=address,undefined -o $T/altered tests/real/altered.c core/*.c || exit 1
+ls "$LIBS/libScePsmlMfsr2b.prx" "$LIBS"/qssr/* 2>/dev/null | xargs -P 8 -L 1 $T/altered > $T/altered.log 2>&1 ||
+  { grep -m9 -E "FAIL|ERROR|error" $T/altered.log; exit 1; }
+cat $T/altered.log
+if LACKS=3 $T/frames "$LIBS" gta6 agent $T/frames-lacking 2>&1 | grep -q "which this console lacks"; then
+  echo "ok   without the stand-ins a missing function is noticed"
+else
+  echo "FAIL a missing function is not noticed"; exit 1
+fi
+{ for g in $GAMES; do
+    echo "$g 7 $LIBS/libScePsmlMfsr2b.prx $LIBS/libSceAgc.sprx"
+    for q in "$LIBS"/qssr/*; do [ -f "$q" ] && for m in 0 1 3 7; do echo "$g $m $q $LIBS/libSceAgc.sprx"; done; done
+    for a in "$LIBS"/agc/*; do [ -f "$a" ] && echo "$g 7 $LIBS/libScePsmlMfsr2b.prx $a"; done
+  done; } > $T/older.txt
+rm -f $T/older-*
+xargs -P "${JOBS:-12}" -L 1 sh -c 'export LACKS=$1 STAND_INS=$1 QSSR_FILE=$2 OTHER_AGC=$3
+  t=$T/older-$0-$1-$(basename "$2")-$(basename "$3")
+  for m in agent direct; do $T/frames "$LIBS" $0 $m $t-$m > $t-$m.log 2>&1 || echo "FAIL $t $m"; done
+  cat $t-agent.log $t-direct.log | grep FAIL
+  cmp $t-agent $t-direct || echo "FAIL $t: other commands than the library itself"
+  case $3 in */agc/*) ;; *) cmp $t-agent $T/frames-$0-agent || echo "FAIL $t: other commands than the first file";; esac
+  rm -f $t-agent $t-direct; echo done' < $T/older.txt > $T/older.log 2>&1
+if grep -E "FAIL|differ" $T/older.log; then exit 1; fi
+echo "ok   $(grep -c done $T/older.log) mixtures of files, graphics libraries and missing functions: the same commands"
 rm -rf $T/run
 mkdir -p $T/run
 # reads "game scenario number" lines; each run has its own folder, with its own marker and copy
 run_all() {
   xargs -P "${JOBS:-12}" -L 1 sh -c 'd=$T/run/$0-$1-$2
     mkdir -p "$d"
-    ln -sf "$LIBS/libScePsmlMfsr2b.prx" "$d/"
+    ln -sf "${QSSR_FILE:-$LIBS/libScePsmlMfsr2b.prx}" "$d/libScePsmlMfsr2b.prx"
     (cd "$d" && ../../session "$LIBS" "$0" "$1" "$2") > "$d.log" 2>&1 || echo "FAILED" >> "$d.log"'
 }
 for g in $GAMES; do
   for s in all other-version other-imports own-qssr other-mod used-spare no-look no-controller no-thread slow-thread no-mount \
     refused-library stuck-load no-memory small-stack crash trip flaky blind left-mount our-qssr no-sdk other-agc sharpness; do echo $g $s 0; done
   echo $g new-firmware 0
+  echo $g old-graphics 0
+  case $g in pragmata) ;; *) echo $g all other-region;; esac
   for n in 0 1 2 3 4 5; do echo $g stage $n; done
   [ $g = gta6 ] && for s in "late 0" "late-scales 0" "late-cached 0" "rollback 0" "cached 0" \
     "cached 1"; do echo $g $s; done
 done | run_all
 [ -f "$LIBS/backport/libSceAgc.sprx" ] && for g in $GAMES; do echo $g all other-library; done | run_all
+# an older firmware: with each file, the whole payload
+n=0
+for q in "$LIBS/libScePsmlMfsr2b.prx" "$LIBS"/qssr/*; do
+  [ -f "$q" ] || continue
+  n=$((n + 1))
+  for g in $GAMES; do for s in all sharpness closed-early; do echo $g $s 9$n; done; done | LACKS=7 STAND_INS=7 QSSR_FILE=$q run_all
+done
 # Silent Hill 2 as it was sold: a backport is the usual case above
 for g in sh2 sh2-107; do echo $g all original; done | run_all
 # and when the list of what it has loaded can't be read at first, or is not complete
@@ -82,6 +119,10 @@ done; done | run_all
 for g in gta6 pragmata; do echo $g sizes 0; echo $g:sizes,$g:kept-size chain 0; done | run_all
 for s in many-sizes quick-sizes wobble; do echo gta6 $s 0; done | run_all
 echo gta6:to-stock,gta6:kept-stock chain 0 | run_all
+# a game whose libraries are too old is not prepared a second time, until they are new enough
+for g in gta6 pragmata; do echo $g:closed-in-check,$g chain 0; echo $g:unsure,$g chain 0; done | run_all
+echo pragmata:old-graphics,gta6:used-spare chain 0 | run_all
+for g in gta6 pragmata; do echo $g:old-graphics,$g:old-graphics,$g:now-suits,$g chain 0; done | run_all
 echo pragmata wobble 0 | run_all
 # the settings page
 for g in $GAMES; do echo $g page 0; echo $g page-early 0; echo $g page-first 0; echo $g:page-last,$g:stays-off chain 0; done | run_all

@@ -49,6 +49,10 @@ static void hooks(const qb_game *g) {
 
 static void one(const qb_game *g) {
   check(is_title(g->title), g, "a title id is four capitals and five digits");
+  check(!g->other_titles[QB_MAX_TITLES], g, "too many titles");
+  for (int i = 0; i < QB_MAX_TITLES && g->other_titles[i]; i++)
+    check(is_title(g->other_titles[i]) && strcmp(g->other_titles[i], g->title), g,
+          "another region's title id is wrong");
   check(g->imports > 0, g, "the number of imports is missing");
   check(g->image.text_len && g->image.rodata_len, g, "the agent is empty");
   check(g->state_len >= sizeof(qb_state) && g->state_len <= QSSR_STATE_ROOM, g,
@@ -60,7 +64,18 @@ static void one(const qb_game *g) {
   hooks(g);
 }
 
+static int has_title(const qb_game *g, const char *t) {
+  int found = !strcmp(g->title, t);
+  for (int i = 0; i < QB_MAX_TITLES && g->other_titles[i]; i++)
+    found |= !strcmp(g->other_titles[i], t);
+  return found;
+}
+
 static void two(const qb_game *a, const qb_game *b) {
+  int shared = has_title(a, b->title);
+  for (int i = 0; i < QB_MAX_TITLES && b->other_titles[i]; i++)
+    shared |= has_title(a, b->other_titles[i]);
+  check(!shared || !strcmp(a->title, b->title), b, "another game has one of its title ids");
   if (strcmp(a->title, b->title))
     return;
   check(a->imports != b->imports, b, "another version has the same title and number of imports");

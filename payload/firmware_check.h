@@ -16,6 +16,8 @@ typedef enum {
   CHECK_GOOD,
   CHECK_OWN_LIBRARY, /* the game's libraries are not the system's: it says nothing */
   CHECK_MISSING,
+  CHECK_OLD_GRAPHICS, /* only the system's graphics library lacks something: a backport brings one
+                       */
   CHECK_UNREADABLE,
   CHECK_NOT_LOADED, /* the game doesn't use all that is looked at */
 } verdict;
@@ -25,5 +27,8 @@ typedef enum {
 int firmware_has_graphics(const firmware_reader *r, uint64_t process);
 /* Is a file of this name one of the libraries that are looked at? */
 int firmware_reads(const char *file);
+/* May QSSR run in this game, on whatever firmware? By what the game has loaded, its own libraries
+ * too. *stand_ins: QB_STAND_IN_... for the functions that ours must stand in for. */
+verdict firmware_check_game(const firmware_reader *r, uint64_t process, unsigned *stand_ins);
 /* found: how many of QSSR's functions */
 verdict firmware_check(const firmware_reader *r, uint64_t process, int *found);

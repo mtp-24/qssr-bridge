@@ -34,14 +34,17 @@ enum {
 int session_stage = QB_STAGE_ALL;
 
 static const qb_game *game;
+static char title[TITLE_LEN + 1]; /* of the game that runs: game->title, or another region's */
 static qb_place place;
 static uint64_t stock[QB_MAX_HOOKS]; /* what the hooked places hold without us */
 static uint64_t real[QB_MAX_HOOKS];  /* what our code calls instead: never a "link me" stub */
 static qb_agc_places agc_places;
 static uint32_t sdk[2];
+static unsigned stand_ins; /* for functions the console lacks */
 static const char *library_folder;
-static uint64_t unsure; /* since when it can't be told whether the game runs; 0 = it can */
-static int left_alone;  /* the last game was refused and may still run */
+static uint64_t unsure;         /* since when it can't be told whether the game runs; 0 = it can */
+static const qb_game *unsuited; /* prepared in vain: its graphics library was too old, say */
+static int left_alone;          /* the last game was refused and may still run */
 static int games_before;
 
 typedef struct {
@@ -107,7 +110,7 @@ static _Noreturn void leave_alone(const char *why) {
   if (process_alive() == 0)
     end_with_game();
   left_alone = 1;
-  if (undo_early())
+  if (undo_early() && unsuited != game)
     tell("close the game and open it again: this start was prepared for QSSR");
   end_well(why);
 }
@@ -142,12 +145,22 @@ static void idle(int ms) {
 
 /* ---- waiting for a game ---- */
 
+static int has_title(const qb_game *g, const char *t) {
+  int found = !strcmp(g->title, t);
+  for (int i = 0; i < QB_MAX_TITLES && g->other_titles[i]; i++)
+    found |= !strcmp(g->other_titles[i], t);
+  return found;
+}
+
 static void choose_game(void) {
-  const char *titles[QB_MAX_GAMES + 1] = {0};
-  char title[TITLE_LEN + 1] = "", other[TITLE_LEN + 1] = "", told[TITLE_LEN + 1] = "";
+  const char *titles[QB_MAX_GAMES * (QB_MAX_TITLES + 1) + 1] = {0};
+  char other[TITLE_LEN + 1] = "", told[TITLE_LEN + 1] = "";
   int pid, n = 0, waiting = 0, first = !games_before++;
-  while (n < QB_MAX_GAMES && qb_games[n])
-    titles[n] = qb_games[n]->title, n++;
+  for (int i = 0; i < QB_MAX_GAMES && qb_games[i]; i++) {
+    titles[n++] = qb_games[i]->title;
+    for (int k = 0; k < QB_MAX_TITLES && qb_games[i]->other_titles[k]; k++)
+      titles[n++] = qb_games[i]->other_titles[k];
+  }
   while ((pid = process_find(titles, title, other)) <= 0) {
     if (pid == 0 && other[0] && strcmp(other, told)) {
       if (!told[0] && first)
@@ -160,8 +173,8 @@ static void choose_game(void) {
     web_wait(50); /* GTA 6 has to be seen early */
   }
   process_choose(pid, title);
-  for (int i = 0; i < n; i++)
-    if (!strcmp(titles[i], title))
+  for (int i = 0; i < QB_MAX_GAMES && qb_games[i]; i++)
+    if (has_title(qb_games[i], title))
       game = qb_games[i];
 }
 
@@ -170,6 +183,10 @@ static void do_early(void) {
   int r = QB_EARLY_AGAIN;
   if (!game->early)
     return;
+  if (unsuited == game) {
+    say("not prepared: last time it lacked something. We look again");
+    return;
+  }
   if (marker_set(game->name))
     leave_alone("the run marker can't be written: is there free space?");
   while (r == QB_EARLY_AGAIN && now_ms() - from < EARLY_MS) {
@@ -323,6 +340,7 @@ static const char *find_functions(functions *f) {
 static void check_all(functions *f) {
   process_facts facts;
   const char *why;
+  int is_certain; /* that it lacks something, not only that it could not be read */
   if (process_look(&facts) || facts.base != place.base)
     leave_alone("the game's list of libraries can't be read. QSSR stays off");
   if (facts.imports != game->imports)
@@ -333,17 +351,32 @@ static void check_all(functions *f) {
     leave_alone("this game brings its own QSSR: nothing to do");
   if (!facts.has_libraries)
     leave_alone("the game lacks a library QSSR needs. QSSR stays off");
-  if ((why = check_sdk()) || (why = check_hooks()) || (why = check_code()) ||
-      (why = find_functions(f)))
+  if (unsuited == game) { /* this start was not prepared, whatever we find */
+    why = firmware_suits_game(&stand_ins, &is_certain);
+    if (!why)
+      unsuited = 0;
+    leave_alone(why ? why : "this game has what QSSR needs now: close it and open it again");
+  }
+  if ((why = check_sdk()) || (why = check_hooks()) || (why = check_code()))
+    leave_alone(why);
+  if ((why = firmware_suits_game(&stand_ins, &is_certain))) {
+    if (is_certain && process_alive() == 1 && undo_early())
+      tell(
+          "this start was prepared for QSSR. To play without it, close the game and open it again");
+    if (is_certain && game->early)
+      unsuited = game;
+    leave_alone(why);
+  }
+  if ((why = find_functions(f)))
     leave_alone(why);
   if (!spare_is_free(&process_data, place.base + game->spare_off))
     leave_alone("the place for our starter is in use: another mod? QSSR stays off");
   if (session_stage < 2)
     return;
   if (!facts.system_folder[0] || strchr(facts.system_folder, '/') ||
-      mount_find(game->title, facts.system_folder))
+      mount_find(title, facts.system_folder))
     leave_alone("the game's own folder was not found. QSSR stays off");
-  if ((why = store_build(game, sdk, &library_folder)))
+  if ((why = store_build(game, sdk, stand_ins, &library_folder)))
     leave_alone(why);
 }
 
@@ -720,6 +753,7 @@ static void show(watcher *w, const qb_state *s) {
     w->was_drawing = s->drawing != 0;
   }
   live.game = game;
+  live.title = title;
   live.chosen = chosen;
   live.state = &w->then; /* not `s`: that is overwritten while it is read */
   live.waits = !has_same(wish.fresh, QB_NOT_CHOSEN) || !has_same(wish.sent, QB_NOT_CHOSEN);
@@ -897,7 +931,7 @@ _Noreturn void session_run(void) {
   game = 0;
   choose_game();
   do_early();
-  say("%s (%s)", game->name, game->title); /* after it: writing the log takes time */
+  say("%s (%s)", game->name, title); /* after it: writing the log takes time */
   if (session_stage == 0)
     only_wait("stage 0: play a little, open the menu, change area");
   choose_version();

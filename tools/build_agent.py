@@ -78,4 +78,5 @@ def main():
     print(f"{game.name} {version}: {used}")
 
 
-main()
+if __name__ == "__main__":
+    main()

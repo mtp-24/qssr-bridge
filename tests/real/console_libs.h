@@ -26,6 +26,10 @@ extern const char *console_other_agc;
 void console_open(console *c, const char *folder, const agent_code *agent);
 void console_open_file(console *c, const char *folder, const char *qssr_file);
 
+/* From the environment: QSSR_FILE: another file with QSSR's library; LACKS: the functions this
+ * console lacks (QB_STAND_IN_...), a call of one is a failure; STAND_INS: those ours are put in
+ * for. */
+
 /* the system functions an agent's state needs */
 int console_allocate(uint64_t, uint64_t, uint64_t, uint64_t, int, uint64_t *);
 int console_query(const void *, uint64_t *, uint64_t *, uint32_t *);

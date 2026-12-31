@@ -251,7 +251,10 @@ static void load(module *m, const char *name, const uint8_t *file) {
 
 /* An import nobody provides answers 0. libSceAgc and QSSR call a few of the driver's while they
  * start; tests check that no more are called afterwards. */
+static unsigned lacks; /* QB_STAND_IN_...: functions this console does not have */
 static uint64_t missing(const char *nid) {
+  if (lacks & qb_stand_in(nid))
+    printf("FAIL %.11s was called, which this console lacks\n", nid);
   console_missing_calls++;
   if (getenv("SHOW_MISSING"))
     printf("     missing: %.11s\n", nid);
@@ -279,6 +282,8 @@ static int from_libc(const module *user, const char *nid) {
   return 0;
 }
 static void *find(const module *user, const char *nid) {
+  if (user == &mods[QSSR] && lacks & qb_stand_in(nid))
+    return stub(strdup(nid)); /* its import names are wiped later */
   for (size_t i = 0; i < sizeof functions / sizeof *functions; i++)
     if (!strncmp(nid, functions[i].nid, 11))
       return functions[i].fn;
@@ -346,6 +351,7 @@ static void open_all(console *c, const char *folder, const uint8_t *qssr) {
   setvbuf(stdout, 0, _IOLBF, 0); /* what was said must survive _exit */
   memset(c, 0, sizeof *c);
   current = c;
+  lacks = getenv("LACKS") ? (unsigned)atoi(getenv("LACKS")) : 0;
   load(&mods[QSSR], "QSSR", qssr);
   load(&mods[AGC], "libSceAgc",
        console_other_agc ? read_file(0, console_other_agc, &n)
@@ -375,11 +381,16 @@ static void open_all(console *c, const char *folder, const uint8_t *qssr) {
 
 void console_open(console *c, const char *folder, const agent_code *a) {
   size_t n;
-  uint8_t *qssr = read_file(folder, "libScePsmlMfsr2b.prx", &n);
+  const char *other = getenv("QSSR_FILE"), *ours = getenv("STAND_INS");
+  uint8_t *file = other ? read_file(0, other, &n) : read_file(folder, "libScePsmlMfsr2b.prx", &n);
+  qb_library lib = {.file = malloc(QSSR_FILE_MOST)};
+  if (qb_library_open(file, n, &lib) != QB_FILE_RIGHT)
+    puts("FAIL this is not QSSR's library"), exit(3);
+  uint8_t *qssr = lib.file;
   if (a) {
     static const uint32_t sdk[2] = {0x11590001, 0x09000040};
     qb_image image = {a->text, a->text_len, a->rodata, a->rodata_len};
-    const char *why = qb_library_place(qssr, n, &image, sdk);
+    const char *why = qb_library_place(&lib, &image, sdk, ours ? (unsigned)atoi(ours) : 0);
     if (why)
       printf("FAIL %s\n", why), exit(3);
   }

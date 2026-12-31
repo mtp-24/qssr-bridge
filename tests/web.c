@@ -43,7 +43,7 @@ int main(int n, char **arg) {
   live.chosen = QB_NOT_CHOSEN;
   for (int i = 0; n > 1 && qb_games[i]; i++)
     if (!strcmp(qb_games[i]->title, arg[1]))
-      live.game = qb_games[i];
+      live.game = qb_games[i], live.title = "PPSA00001";
   if (n > 2 && !strcmp(arg[2], "lacks"))
     firmware = (firmware_facts){FIRMWARE_FAILED, "4.03", "something is missing",
                                 "line \"one\"\nmissing: +R3\\/<b>\nlast"};

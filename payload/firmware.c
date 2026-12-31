@@ -16,7 +16,8 @@ static const uint16_t known[] = {0x1442};
 
 #define KEPT QB_FOLDER "/firmware.txt"
 enum {
-  NEEDS_VERSION = 1, /* one more whenever more is needed than before: all is looked at again */
+  NEEDS_VERSION =
+      2, /* one more whenever another answer is possible than before: all is looked at again */
   LOOK_EVERY = 2000,
   MOST_LOOKS = 30, /* at a program without the PS5's graphics library: PS4 games, some homebrew */
   SETTLE = 10000,  /* a game loads its libraries first */
@@ -163,12 +164,19 @@ static int check(const char *title) {
        version);
   uint64_t process = process_object();
   verdict v = process ? firmware_check(&reader, process, &found) : CHECK_CLOSED;
-  if (is_replaced && (v == CHECK_GOOD || v == CHECK_MISSING))
+  if (is_replaced && v == CHECK_MISSING) /* the game's files, not the firmware's, may lack it */
     v = CHECK_OWN_LIBRARY;
   unlink(KEPT);
   switch (v) {
   case CHECK_GOOD:
     conclude("all that QSSR needs is there");
+    facts.state = FIRMWARE_PASSED;
+    break;
+  case CHECK_OLD_GRAPHICS:
+    conclude(is_replaced ? "this game's graphics library is too old or not known yet; with "
+                           "another one QSSR may run"
+                         : "the firmware's graphics library is too old or not known yet; QSSR may "
+                           "run in backports that bring another one");
     facts.state = FIRMWARE_PASSED;
     break;
   case CHECK_MISSING:
@@ -180,7 +188,7 @@ static int check(const char *title) {
     facts.state = FIRMWARE_FAILED;
     break;
   case CHECK_OWN_LIBRARY:
-    conclude("this game brings its own system files: open another one, not a backport");
+    conclude("this game's own system files don't suit QSSR: open another one");
     break;
   case CHECK_NOT_LOADED:
     conclude("this game doesn't use all that is looked at: open another one");
@@ -228,6 +236,36 @@ const firmware_facts *firmware_look(void) {
 int firmware_allows(void) {
   return facts.state == FIRMWARE_KNOWN || facts.state == FIRMWARE_PASSED;
 }
+const char *firmware_suits_game(unsigned *stand_ins, int *is_certain) {
+  static const firmware_reader quiet = {process_kernel_read, code_read, process_is_whole, say};
+  verdict v = CHECK_UNREADABLE;
+  *stand_ins = 0;
+  *is_certain = 0;
+  for (int i = 0; i < 5 && (v == CHECK_UNREADABLE || v == CHECK_NOT_LOADED); i++) {
+    if (i)
+      web_wait(200);
+    uint64_t process = process_object();
+    v = process ? firmware_check_game(&quiet, process, stand_ins) : CHECK_CLOSED;
+    if (v == CHECK_CLOSED && process_alive()) /* only a look at it failed */
+      v = CHECK_UNREADABLE;
+  }
+  if (v == CHECK_GOOD)
+    return 0;
+  if (v == CHECK_CLOSED)
+    return "the game was closed";
+  *is_certain = v == CHECK_OLD_GRAPHICS || v == CHECK_MISSING;
+  if (v == CHECK_OLD_GRAPHICS)
+    return "the graphics library in this game is too old for QSSR, or not known yet. QSSR stays "
+           "off";
+  if (facts.state == FIRMWARE_KNOWN) { /* it was seen to work here without this look */
+    say("the look at this game says %s: going on, as the firmware is known",
+        *is_certain ? "that something is missing" : "nothing");
+    *is_certain = 0;
+    return 0;
+  }
+  return *is_certain ? "this console lacks functions that QSSR needs. QSSR stays off"
+                     : "what the game has loaded can't be read. QSSR stays off";
+}
 int firmware_asks(void) {
   if (facts.state != FIRMWARE_PASSED || is_asked)
     return 0;
@@ -248,13 +286,13 @@ void firmware_again(void) {
 static void tell_state(void) {
   switch (facts.state) {
   case FIRMWARE_NEW:
-    tell("firmware %s is new to QSSR Bridge. Save your games, then open a PS5 game that is not a "
-         "backport: it is only looked at",
+    tell("firmware %s is new to QSSR Bridge. Save your games, then open a PS5 game: it is "
+         "only looked at",
          facts.version);
     break;
   case FIRMWARE_PASSED:
-    tell("firmware %s has all that QSSR needs. Close the game. QSSR may run from the next start on",
-         facts.version);
+    tell("firmware %s: %s. Close the game. QSSR may run from the next start on", facts.version,
+         facts.result);
     break;
   case FIRMWARE_FAILED:
     tell("QSSR stays off: %s. Please report firmware %s on the settings page", facts.result,

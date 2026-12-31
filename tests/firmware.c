@@ -49,11 +49,15 @@ int process_next(int (*is_wanted)(int pid), char title[TITLE_LEN + 1]) {
 void process_choose(int pid, const char *title) {
   (void)pid, (void)title;
 }
+static int is_blind; /* it runs, but a look at it fails */
+int process_alive(void) {
+  return whole;
+}
 int process_is_whole(void) {
   return whole;
 }
 uint64_t process_object(void) {
-  return whole ? 0xffff000000001000 : 0;
+  return whole && !is_blind ? 0xffff000000001000 : 0;
 }
 int process_kernel_read(uint64_t at, void *to, size_t n) {
   (void)at, (void)to, (void)n;
@@ -76,6 +80,14 @@ int firmware_has_graphics(const firmware_reader *r, uint64_t process) {
   if (stops_in_look)
     longjmp(out, 2);
   return has;
+}
+static verdict game_answer;
+static int game_looks;
+verdict firmware_check_game(const firmware_reader *r, uint64_t process, unsigned *ours) {
+  (void)r, (void)process;
+  verdict v = ++game_looks < 3 ? CHECK_UNREADABLE : game_answer;
+  *ours = v == CHECK_GOOD ? 5 : 0;
+  return v;
 }
 verdict firmware_check(const firmware_reader *r, uint64_t process, int *found) {
   (void)process;
@@ -187,11 +199,43 @@ int main(void) {
   check(run(50) == 0, "and a look once there is room");
 
   fresh(0x12400000);
-  open_pid = 14, answer = CHECK_GOOD, replaced = 1;
-  check(run(50) == 1 && state() == FIRMWARE_NEW && strstr(last, "backport"),
-        "a backport says nothing");
-  replaced = 0, open_pid = 15;
-  check(run(50) == 0, "the next game does");
+  open_pid = 14, answer = CHECK_MISSING, replaced = 1;
+  check(run(50) == 1 && state() == FIRMWARE_NEW && strstr(last, "open another one"),
+        "what a backport lacks says nothing of the firmware");
+  answer = CHECK_GOOD, open_pid = 15;
+  check(run(50) == 0, "but one that has all is good enough");
+
+  fresh(0x09000000);
+  open_pid = 25, answer = CHECK_OLD_GRAPHICS;
+  check(run(50) == 0 && state() == FIRMWARE_PASSED && strstr(last, "backports"),
+        "only its graphics library is too old: QSSR may run in some games");
+  unsigned ours;
+  int sure;
+  game_looks = 0, game_answer = CHECK_GOOD;
+  check(!firmware_suits_game(&ours, &sure) && ours == 5,
+        "a game that has all, read at the third try");
+  game_answer = CHECK_OLD_GRAPHICS;
+  check(strstr(firmware_suits_game(&ours, &sure), "too old") != 0 && sure,
+        "a game that brings nothing newer");
+  game_answer = CHECK_UNREADABLE;
+  check(firmware_suits_game(&ours, &sure) != 0, "a game that can't be read");
+  int from = now;
+  firmware_suits_game(&ours, &sure);
+  check(now - from >= 800, "it gets time between the tries");
+  whole = 0;
+  check(strstr(firmware_suits_game(&ours, &sure), "closed") != 0 && !sure, "a game that is gone");
+
+  fresh(0x14420000);
+  game_answer = CHECK_UNREADABLE;
+  check(!firmware_suits_game(&ours, &sure) && !ours,
+        "a known firmware goes on as before, with nothing of ours");
+  game_answer = CHECK_OLD_GRAPHICS;
+  check(firmware_suits_game(&ours, &sure) != 0, "but not with a library that is too old");
+  game_answer = CHECK_MISSING;
+  check(!firmware_suits_game(&ours, &sure) && !ours && !sure, "nor does it stay off for less");
+  is_blind = 1;
+  check(!firmware_suits_game(&ours, &sure), "a failed look is not a closed game");
+  is_blind = 0;
 
   fresh(0x12400000);
   open_pid = 16, each_wait = closes;

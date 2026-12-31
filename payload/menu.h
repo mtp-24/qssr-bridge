@@ -6,6 +6,7 @@
 
 typedef struct {
   const qb_game *game;
+  const char *title; /* the one that runs: game->title, or another region's */
   qb_settings chosen;
   const qb_state *state; /* as last read */
   int rate;              /* pictures a second; -1: not known */

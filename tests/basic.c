@@ -1,6 +1,7 @@
 /* What can be checked without any Sony file, on any computer.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "../agent/command_check.h"
+#include "../core/fself.h"
 #include "../core/library_build.h"
 #include "../core/qssr_library.h"
 #include "../payload/agc.h"
@@ -127,6 +128,33 @@ static void program(void) {
 
 /* ---- the graphics library ---- */
 
+static void older_graphics_library(void) {
+  static uint8_t l[0x60000];
+  const uint64_t base = (uint64_t)(uintptr_t)l, init = base + 0x9000;
+  const uint32_t at = 0x8000;
+  qb_agc_places p;
+  struct {
+    uint32_t off, len, to;
+    const char *head, *tail;
+  } c[] = {{0x85, 6, 0x46004, "\x8b\x05", ""},
+           {0x94, 6, 0x46054, "\x8b\x0d", ""},
+           {0xbdc, 7, 0x460c0, "\x80\x3d", "\x00\x0f\x84"},
+           {0xbf0, 7, 0x34011, "\x80\x3d", "\x00\x74\x9a"}};
+  int32_t to = (int32_t)(at - 0x9051);
+  l[0x904c] = 0xe9, memcpy(l + 0x904d, &to, 4);
+  for (int i = 0; i < 4; i++) {
+    to = (int32_t)(c[i].to - (at + c[i].off + c[i].len));
+    memcpy(l + at + c[i].off, c[i].head, 2);
+    memcpy(l + at + c[i].off + 2, &to, 4);
+    memcpy(l + at + c[i].off + 6, c[i].tail, i < 2 ? 0 : 3);
+  }
+  check(!agc_find(&plain, base, init, &p) && p.version == 0x46004 && p.second == 0x46054 &&
+            p.ready == 0x460c0 && p.fresh == 0x34011 && p.list == 0x460e8 && p.code_end == 0x34000,
+        "the places of the one that some backports bring, too");
+  l[at + 0xbdc + 2] ^= 4;
+  check(agc_find(&plain, base, init, &p) != 0, "there, too, one place elsewhere: refused");
+}
+
 static void graphics_library(void) {
   static uint8_t l[0x60000];
   const uint64_t base = (uint64_t)(uintptr_t)l, init = base + 0x9000;
@@ -157,6 +185,7 @@ static void graphics_library(void) {
   l[at + 0x4cd + 2] ^= 4, l[at + 0x89] = 0x90;
   check(agc_find(&plain, base, init, &p) != 0, "other code: refused");
   check(agc_find(&plain, base, 0, &p) != 0, "no sceAgcInit: refused");
+  older_graphics_library();
 }
 
 /* ---- run marker ---- */
@@ -170,22 +199,83 @@ static void markers(void) {
 
 /* ---- the user's file ---- */
 
+/* A small ELF: signed and opened again it is the same, and nothing damaged gets through or out of
+ * its room. */
+static void signed_files(void) {
+  enum { LEN = 0x4300, NOTE = 0x4200 };
+  uint8_t elf[LEN] = "\x7f"
+                     "ELF",
+          signed_[0x9000], back[LEN], small[0x100];
+  size_t m;
+  elf[0x20] = 64, elf[0x34] = 64, elf[0x36] = 56, elf[0x38] = 2;
+  const uint64_t parts[2][7] = {{1ull | 5ull << 32, 0x100, 0, 0, 0x4100, 0x4100, 0x4000},
+                                {0x6fffff01u, NOTE, 0, 0, 0x20, 0, 16}};
+  memcpy(elf + 64, parts, sizeof parts);
+  for (int i = 0x100; i < NOTE + 0x20; i++)
+    elf[i] = (uint8_t)(i * 7 + (i >> 8));
+  size_t n = fself_make(elf, LEN, 1, 1, signed_, sizeof signed_);
+  check(n && fself_open(signed_, n, back, LEN, &m) == FSELF_OPENED && m == NOTE + 0x20 &&
+            !memcmp(back, elf, LEN),
+        "a signed file opens to what it was");
+  check(fself_open(signed_, n - 0x20, back, LEN, &m) == FSELF_OPENED && !back[64 + 56 + 32] &&
+            !memcmp(back + 0x100, elf + 0x100, 0x4100),
+        "also without its version note");
+  check(fself_open(signed_, n, small, sizeof small, &m) == FSELF_BROKEN,
+        "not into too little room");
+  signed_[32 + 32] |= 2;
+  check(fself_open(signed_, n, back, LEN, &m) == FSELF_LOCKED, "an encrypted part is noticed");
+  signed_[32 + 32] ^= 2;
+  int good = 1;
+  for (size_t cut = 0; cut < n; cut += cut < 0x400 ? 1 : 97) { /* the sanitizer watches */
+    uint8_t *piece = malloc(cut ? cut : 1);
+    memcpy(piece, signed_, cut);
+    fself_kind k = fself_open(piece, cut, back, LEN, &m);
+    good &= k != FSELF_OPENED || !memcmp(back + 0x100, elf + 0x100, 0x4100);
+    free(piece);
+  }
+  for (size_t at = 4; at < 0x200; at++)
+    for (int bit = 0; bit < 8; bit++) {
+      signed_[at] ^= 1 << bit;
+      fself_open(signed_, n, back, LEN, &m);
+      signed_[at] ^= 1 << bit;
+    }
+  check(good, "a cut or damaged one is never taken for whole");
+}
+
 static void library(void) {
-  uint8_t *f = calloc(1, QSSR_FILE_SIZE);
+  uint8_t *f = calloc(1, QSSR_FILE_MOST);
+  qb_library lib = {.file = malloc(QSSR_FILE_MOST)};
   static const uint32_t sdk[2] = {1, 2};
   static const uint8_t code[4] = {1, 2, 3, 4};
   const qb_image image = {code, 4, code, 4};
-  check(qb_library_identify(f, 0) == QB_FILE_UNKNOWN, "an empty file is unknown");
-  check(qb_library_identify(f, QSSR_FILE_SIZE) == QB_FILE_UNKNOWN, "a file of zeros is unknown");
+  const uint64_t part[7] = {1 | 1ull << 32, 0x4000, 0, 0, 0x2d3ae, 0x2d3ae, 0x4000};
+  check(qb_library_open(f, 0, &lib) == QB_FILE_UNKNOWN, "an empty file is unknown");
+  check(qb_library_open(f, QSSR_FILE_MOST, &lib) == QB_FILE_UNKNOWN, "a file of zeros is unknown");
   memcpy(f, "\x54\x14\xf5\xee", 4);
-  check(qb_library_identify(f, 100) == QB_FILE_ENCRYPTED, "an encrypted file is named so");
-  memcpy(f,
-         "\x7f"
-         "ELF",
-         4);
-  check(qb_library_identify(f, QSSR_FILE_SIZE) == QB_FILE_MODIFIED, "a changed one is named so");
-  check(qb_library_place(f, QSSR_FILE_SIZE, &image, sdk) != 0, "and nothing is put into it");
+  check(qb_library_open(f, 100, &lib) == QB_FILE_ENCRYPTED, "an encrypted file is named so");
+  static const uint8_t start[56] = {0x7f,        'E',  'L',  'F', 2, 1,         1,         9, 2,
+                                    [16] = 0x18, 0xfe, 0x3e, 0,   1, [32] = 64, [52] = 64, 0, 56};
+  memcpy(f, start, sizeof start);
+  check(qb_library_open(f, QSSR_FILE_MOST, &lib) == QB_FILE_UNKNOWN, "another library is unknown");
+  f[56] = 14;
+  memcpy(f + 64, part, sizeof part);
+  check(qb_library_open(f, QSSR_FILE_MOST, &lib) == QB_FILE_MODIFIED, "a changed one is named so");
+  f[32] = 0;
+  check(qb_library_open(f, QSSR_FILE_MOST, &lib) == QB_FILE_UNKNOWN, "a damaged header");
+  f[32] = 64;
+  /* parts that together are longer than any file: nothing may be written past the buffers */
+  const uint64_t big[2][7] = {{1, 0, 0, 0, QSSR_FILE_MOST - 0x2d400 - 112},
+                              {1, 0, 0, 0, QSSR_FILE_MOST}};
+  memcpy(f + 64 + 56, big, sizeof big);
+  check(qb_library_open(f, QSSR_FILE_MOST, &lib) != QB_FILE_RIGHT, "nor one with endless parts");
+  memset(f + 64 + 56, 0, sizeof big);
+  check(qb_library_open(f, QSSR_FILE_MOST + 1, &lib) == QB_FILE_UNKNOWN, "one too long is refused");
+  check(qb_library_place(&lib, &image, sdk, 7) != 0, "and nothing is put into it");
+  check(qb_stand_in("3sssb+7Wn9M") == QB_STAND_IN_FIND && !qb_stand_in("23LRUSvYu1M"),
+        "we stand in for what we have");
+  signed_files();
   free(f);
+  free(lib.file);
 }
 
 /* ---- the checker of GPU commands ---- */

@@ -24,6 +24,7 @@ static void fill_state(void *state, const uint64_t *real) {
 const qb_game qb_game_ff7_rebirth = {
     .name = "FF7 Rebirth",
     .title = "PPSA08668",
+    .other_titles = {"PPSA08664", "PPSA08666", "PPSA08670"},
     .version = FF7R_VERSION,
     .imports = FF7R_IMPORTS,
     .spare_off = FF7R_SPARE,

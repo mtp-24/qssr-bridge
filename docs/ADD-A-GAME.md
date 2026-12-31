@@ -35,8 +35,8 @@ into `game.h`, as in `games/silent_hill_2`. The payload picks the version by its
 to differ, let a define in the build header say so.
 
 **Another region** has another title id, and the payload knows a game only by that. Never just change the id: first run step
-1 on that region's program. If the number of imports, the slots and the code at your addresses are the same, add a second
-`const qb_game` with the other `.title` next to the first. If not, treat it as another version, with a build header of its
+1 on that region's program. If the number of imports, the slots and the code at your addresses are the same, add
+the id to the game's `other_titles`. The ids there now came without a look at those programs; the payload's own checks refuse one that differs. If not, treat it as another version, with a build header of its
 own (`build_01.007_eu.h`, say).
 
 ## 1. Find the numbers (no console)

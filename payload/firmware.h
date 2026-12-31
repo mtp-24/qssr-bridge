@@ -1,7 +1,8 @@
 /* May QSSR run on this firmware? On one where it was seen to work: yes. On any other the first PS5
  * game that is opened is only looked at, by reading. If all is there, QSSR may run from the next
- * start of a game on. The answer is kept in firmware.txt. If the console stops, or a run ends
- * badly, on such a firmware, QSSR stays off until the player asks for another try.
+ * start of a game on. In each game it is looked up once more what that one has loaded: a backport
+ * may bring what an old firmware lacks. The answer is kept in firmware.txt. If the console stops,
+ * or a run ends badly, on such a firmware, QSSR stays off until the player asks for another try.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #include <stdint.h>
@@ -26,6 +27,10 @@ typedef struct {
 int firmware_start(uint32_t version, const char *went_wrong);
 const firmware_facts *firmware_look(void);
 int firmware_allows(void);
+/* Has the game that runs all that QSSR needs? On every firmware. 0 = yes, else why not.
+ * *stand_ins: QB_STAND_IN_... for functions the console lacks and we have. *is_certain: it lacks
+ * something; otherwise it was closed or could not be read. */
+const char *firmware_suits_game(unsigned *stand_ins, int *is_certain);
 void firmware_wait(void); /* looks at games until QSSR may run; answers the page meanwhile */
 /* 1 = QSSR runs on a firmware nobody told us of: ask the player how. Only once, also after a
  * restart, until the player wishes for another look. */

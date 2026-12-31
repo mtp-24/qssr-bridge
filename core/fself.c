@@ -107,7 +107,7 @@ size_t fself_make(const uint8_t *elf, size_t elf_len, uint64_t paid, uint64_t pt
     return 0;
   uint64_t phoff = rd64(elf + 0x20);
   uint16_t ehsize = rd16(elf + 0x34), phentsize = rd16(elf + 0x36), phnum = rd16(elf + 0x38);
-  if (phentsize != 56 || phoff + (uint64_t)phnum * 56 > elf_len)
+  if (phentsize != 56 || phoff != 64 || ehsize != 64 || phoff + (uint64_t)phnum * 56 > elf_len)
     return 0;
   unsigned n = 0;
   int version = -1;
@@ -128,7 +128,9 @@ size_t fself_make(const uint8_t *elf, size_t elf_len, uint64_t paid, uint64_t pt
     const uint8_t *ph = elf + phoff + i * 56;
     if (!wanted(rd32(ph)))
       continue;
-    uint64_t fs = rd64(ph + 0x20);
+    uint64_t fo = rd64(ph + 8), fs = rd64(ph + 0x20);
+    if (fo > elf_len || fs > elf_len - fo)
+      return 0;
     off = up16(off + (fs + BLOCK - 1) / BLOCK * 32);
     off = up16(off + fs);
   }
@@ -137,8 +139,11 @@ size_t fself_make(const uint8_t *elf, size_t elf_len, uint64_t paid, uint64_t pt
   const uint8_t *vdata = 0;
   if (version >= 0) {
     const uint8_t *ph = elf + phoff + (size_t)version * 56;
-    vdata = elf + rd64(ph + 8);
-    vlen = rd64(ph + 0x20);
+    uint64_t at = rd64(ph + 8), size = rd64(ph + 0x20);
+    if (at > elf_len || size > elf_len - at)
+      return 0;
+    vdata = elf + at;
+    vlen = size;
   }
   if (!out)
     return total + vlen;
@@ -176,8 +181,6 @@ size_t fself_make(const uint8_t *elf, size_t elf_len, uint64_t paid, uint64_t pt
     wr64(e + 8, off);
     wr64(e + 16, fs);
     wr64(e + 24, fs);
-    if (fo + fs > elf_len)
-      return 0;
     memcpy(out + off, elf + fo, fs);
     off = up16(off + fs);
     e += 32;
@@ -200,4 +203,64 @@ size_t fself_make(const uint8_t *elf, size_t elf_len, uint64_t paid, uint64_t pt
   if (vlen)
     memcpy(out + total, vdata, vlen);
   return total + vlen;
+}
+
+int fself_is_one(const uint8_t *file, size_t len) {
+  return len >= 4 && (!memcmp(file, "\x4f\x15\x3d\x1d", 4) || !memcmp(file, "\x54\x14\xf5\xee", 4));
+}
+
+fself_kind fself_open(const uint8_t *file, size_t len, uint8_t *out, size_t room, size_t *out_len) {
+  enum { ENTRY = 32, LOCKED = 1 << 1, PACKED = 1 << 3, HAS_BLOCKS = 1 << 11 };
+  if (!fself_is_one(file, len))
+    return FSELF_NOT_ONE;
+  memset(out, 0, room);
+  *out_len = 0;
+  if (len < 32)
+    return FSELF_BROKEN;
+  size_t n = rd16(file + 24), at = 32 + n * ENTRY;
+  if (at + 64 > len || memcmp(file + at,
+                              "\x7f"
+                              "ELF",
+                              4))
+    return FSELF_LOCKED;
+  const uint8_t *elf = file + at;
+  uint64_t phoff = rd64(elf + 0x20);
+  size_t phnum = rd16(elf + 0x38), headers = 64 + phnum * 56;
+  if (phoff != 64 || rd16(elf + 0x36) != 56 || headers > room || at + headers > len)
+    return FSELF_BROKEN;
+  memcpy(out, elf, headers);
+  for (size_t i = 0; i < n; i++) {
+    const uint8_t *e = file + 32 + i * ENTRY;
+    uint64_t kind = rd64(e), from = rd64(e + 8), size = rd64(e + 16);
+    size_t part = kind >> 20 & 0xfff;
+    if (!(kind & HAS_BLOCKS)) /* hashes */
+      continue;
+    if (kind & (LOCKED | PACKED))
+      return FSELF_LOCKED;
+    if (part >= phnum || from > len || size > len - from)
+      return FSELF_BROKEN;
+    const uint8_t *ph = elf + phoff + part * 56;
+    uint64_t to = rd64(ph + 8);
+    if (size != rd64(ph + 0x20) || to > room || size > room - to || (size && to < headers))
+      return FSELF_BROKEN;
+    memcpy(out + to, file + from, size);
+  }
+  for (size_t i = 0; i < phnum; i++) {
+    uint64_t to = rd64(elf + phoff + i * 56 + 8), size = rd64(elf + phoff + i * 56 + 0x20);
+    if (to <= room && size <= room - to && to + size > *out_len)
+      *out_len = to + size;
+  }
+  /* the version note lies behind everything else */
+  uint64_t end = rd64(file + 16);
+  for (size_t i = 0; i < phnum; i++) {
+    uint8_t *ph = out + phoff + i * 56;
+    if (rd32(ph) != PT_SCE_VERSION)
+      continue;
+    uint64_t to = rd64(ph + 8), size = rd64(ph + 0x20);
+    if (end <= len && size == len - end && to <= room && size <= room - to && to >= headers)
+      memcpy(out + to, file + end, size);
+    else
+      wr64(ph + 0x20, 0);
+  }
+  return FSELF_OPENED;
 }

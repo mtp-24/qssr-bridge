@@ -34,6 +34,7 @@ static void tick(const qb_place *p, const void *state, long (*stack_left)(uint64
 const qb_game QB_GAME = {
     .name = "Silent Hill 2",
     .title = "PPSA08709",
+    .other_titles = {"PPSA08710"},
     .version = SH2_VERSION,
     .imports = SH2_IMPORTS,
     .spare_off = SH2_SPARE,

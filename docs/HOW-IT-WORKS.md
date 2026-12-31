@@ -22,8 +22,9 @@ the console        agent/    our code inside the game: starts QSSR, records its 
    changed, a few unused bytes for a starter. What can be read from the running game is not written down per game: its SDK
    words, where its graphics library keeps its state, and whether a backport changed an import. So a backport and the
    original can share one description.
-5. It makes a copy of your library for this game. Two things change: our agent goes into unused space at the ends of its
+5. It makes a copy of your library for this game. Two things change, three on an older firmware: our agent goes into unused space at the ends of its
    code and constants, and the "made with SDK" mark becomes the game's own, since a game refuses a newer library.
+   Where the console lacks one of three small system functions, the library's jump to it leads to ours (`agent/stand_ins.c`).
 6. The controller import points at our starter for one call. That starts a thread, and the import is put back. **The
    payload never attaches to the game**: attaching broke file streaming in FF7 Rebirth.
 7. On that thread the game loads the copy. QSSR gets its memory and context.
@@ -73,6 +74,16 @@ That game is left alone, since some games have to be changed before all this cou
 comes once. The report on the settings page holds what a developer needs: which functions are missing, a
 number for each library's build (the same number on two firmwares: the same build), and where the start-up code keeps its
 places if it is another one. It holds no code.
+
+A graphics library that is too old is not the end: a backport may bring a newer one. So on every
+firmware each of our games is looked at again before QSSR goes in (`firmware_suits_game`), which also says which stand-ins its copy needs. GTA 6 and Pragmata are
+prepared before that can be read; if one of them turns out not to suit, its next start is left as it is.
+
+**The library file.** `core/library_build.c` knows the builds in `QSSR_BUILD_TABLE`. It opens a signed copy, ignores the SDK mark, and
+takes out functions that others have put in for older firmwares. A hash of all that gets loaded then tells whether it is a library we know
+(that of 12.00 was made from four prepared copies, which all led to the same one); only then is it used, and our own stand-ins go in where needed.
+**To add a build**, compare it with a known one first: the parts, the functions' places, the data and the free room must be the
+same. Then add a line to the table, and run `make test-real` with it in the `qssr` folder.
 
 **To add a firmware** after somebody has seen QSSR work there: add it to `known`, and to the README. If the payload needs more
 from the system than before, raise `NEEDS_VERSION`, so that all is looked at again.

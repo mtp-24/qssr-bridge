@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "firmware_check.h"
+#include "../core/library_build.h"
 #include "agc.h"
 #include "module.h"
 #include "needs.h"
@@ -124,47 +125,71 @@ static int look_up(const firmware_reader *r, const library *l, int which, uint8_
   return bad ? -1 : 0;
 }
 
-static int functions(const firmware_reader *r, const library *l, uint64_t *init, int *found) {
-  uint8_t has[NEEDS + OWN] = {0};
-  int before = 0, unread = 0, own = 0;
+typedef struct {
+  uint8_t has[NEEDS + OWN];
+  uint64_t init; /* sceAgcInit */
+  int unread, found;
+  int graphics, others; /* so many are missing, without those we have a stand-in for */
+  unsigned stand_ins;
+} needs;
+
+static void find_needs(const firmware_reader *r, const library *l, needs *w, int is_short) {
+  memset(w, 0, sizeof *w);
   for (int i = 0; i < LIBRARIES; i++) {
     int n = 0;
     uint64_t none = 0, build = 0xcbf29ce484222325;
     if (!l[i].base) {
       r->say("%s: not loaded", library_names[i] + 1);
-      unread = 1;
+      w->unread = 1;
       continue;
     }
-    if (look_up(r, l + i, i, has, i ? &none : init, &build)) {
+    if (look_up(r, l + i, i, w->has, i ? &none : &w->init, &build)) {
       r->say("%s: its list can't be read", library_names[i] + 1);
-      unread = 1;
+      w->unread = 1;
       continue;
     }
     for (int k = 0; k < NEEDS; k++)
-      n += has[k];
-    r->say("%s (%s): %d of QSSR's functions, build %016llx", library_names[i] + 1,
-           l[i].is_system ? "the system's" : "the game's own", n - before,
-           (unsigned long long)build);
-    before = n;
+      n += w->has[k];
+    if (!is_short || i == GRAPHICS)
+      r->say("%s (%s): %d of QSSR's functions, build %016llx", library_names[i] + 1,
+             l[i].is_system ? "the system's" : "the game's own", n - w->found,
+             (unsigned long long)build);
+    w->found = n;
   }
-  *found = before;
-  r->say("functions: %d of %d", before, (int)NEEDS);
+  for (int k = 0; k < NEEDS; k++) {
+    unsigned ours = w->has[k] ? 0 : qb_stand_in(qssr_needs[k].name);
+    w->stand_ins |= ours;
+    if (w->has[k] || ours)
+      continue;
+    if (qssr_needs[k].library == GRAPHICS)
+      w->graphics++;
+    else
+      w->others++;
+  }
+  for (int k = NEEDS; k < NEEDS + OWN; k++)
+    w->others += !w->has[k];
+}
+
+static void say_needs(const firmware_reader *r, const needs *w) {
+  int own = 0;
+  r->say("functions: %d of %d", w->found, (int)NEEDS);
   char line[96] = "";
   for (int k = 0, n = 0; k < NEEDS; k++) { /* six in a line: the report has little room */
-    if (!has[k])
+    if (!w->has[k])
       n += snprintf(line + n, sizeof line - (size_t)n, " %s", qssr_needs[k].name);
     if (n && (n >= 6 * 12 || k == NEEDS - 1)) {
       r->say("missing:%s", line);
       n = 0;
     }
   }
+  if (w->stand_ins)
+    r->say("ours stand in for %d of them", __builtin_popcount(w->stand_ins));
   for (int k = 0; k < OWN; k++)
-    own += has[NEEDS + k];
+    own += w->has[NEEDS + k];
   r->say("functions QSSR Bridge itself uses: %d of %d", own, (int)OWN);
   for (int k = 0; k < OWN; k++)
-    if (!has[NEEDS + k])
+    if (!w->has[NEEDS + k])
       r->say("missing: %s (QSSR Bridge's)", own_needs[k]);
-  return unread ? -1 : before == NEEDS && own == OWN;
 }
 
 /* agc_find() can't tell an unreadable library from another one */
@@ -230,43 +255,79 @@ static void describe(const firmware_reader *r, uint64_t base, uint64_t init) {
   }
 }
 
-verdict firmware_check(const firmware_reader *r, uint64_t process, int *found) {
-  library l[LIBRARIES];
-  uint64_t init = 0;
-  qb_agc_places places = {0};
+/* The list, the functions, the graphics library's start-up. CHECK_GOOD = all could be read;
+ * *start_up: 0, or what is wrong with that. */
+static verdict read_all(const firmware_reader *r, uint64_t process, library l[LIBRARIES], needs *w,
+                        qb_agc_places *places, const char **start_up, int is_short) {
   qb_memory code = {.read = read_code};
-  source = r, unread = 0, *found = 0;
+  int is_loaded = 1;
+  source = r, unread = 0;
+  memset(w, 0, sizeof *w);
   int n = r->open() ? find_libraries(r, process, l) : -1;
   if (n <= 0) {
     r->say("the list of loaded libraries: not as expected");
     return r->open() ? CHECK_UNREADABLE : CHECK_CLOSED;
   }
-  r->say("the list of loaded libraries: %d, as expected", n);
-  int all = functions(r, l, &init, found), is_loaded = 1;
+  if (!is_short)
+    r->say("the list of loaded libraries: %d, as expected", n);
+  find_needs(r, l, w, is_short);
+  if (!is_short || w->graphics || w->others || w->stand_ins)
+    say_needs(r, w);
   for (int i = 0; i < LIBRARIES; i++)
     is_loaded &= l[i].base != 0;
   if (!is_loaded)
     return r->open() ? CHECK_NOT_LOADED : CHECK_CLOSED;
-  if (all < 0)
+  if (w->unread)
     return r->open() ? CHECK_UNREADABLE : CHECK_CLOSED;
-  const char *why = init ? agc_find(&code, l[GRAPHICS].base, init, &places) : "missing";
+  *start_up = w->init ? agc_find(&code, l[GRAPHICS].base, w->init, places) : "missing";
   if (unread) {
     r->say("the graphics library's code: can't be read");
     return r->open() ? CHECK_UNREADABLE : CHECK_CLOSED;
   }
+  return CHECK_GOOD;
+}
+
+verdict firmware_check(const firmware_reader *r, uint64_t process, int *found) {
+  library l[LIBRARIES];
+  needs w;
+  qb_agc_places places = {0};
+  const char *why = 0;
+  verdict v = read_all(r, process, l, &w, &places, &why, 0);
+  *found = w.found;
+  if (v != CHECK_GOOD)
+    return v;
   r->say("the graphics library's start-up: %s", why ? "different" : "as expected");
-  if (init && why)
-    describe(r, l[GRAPHICS].base, init);
-  else if (init)
+  if (w.init && why)
+    describe(r, l[GRAPHICS].base, w.init);
+  else if (w.init)
     r->say("start-up at 0x%llx, version at 0x%x, code ends at 0x%x",
-           (unsigned long long)(init - l[GRAPHICS].base), places.version, places.code_end);
+           (unsigned long long)(w.init - l[GRAPHICS].base), places.version, places.code_end);
   if (!r->open())
     return CHECK_CLOSED;
-  if (!l[GRAPHICS].is_system || !l[DRIVER].is_system)
-    return CHECK_OWN_LIBRARY; /* it says something about the game, not about the firmware */
+  int is_old = w.graphics || why;
   r->say("work for this firmware: %s",
-         !all  ? "code for the missing functions, then a test"
-         : why ? "learn this start-up (see its places above), then a test"
-               : "none known: QSSR may run, and we need to hear how");
-  return all && !why ? CHECK_GOOD : CHECK_MISSING;
+         w.others     ? "code for the missing functions, then a test"
+         : !is_old    ? "none known: QSSR may run, and we need to hear how"
+         : w.graphics ? "none: its graphics library is too old, but backports bring their own"
+                      : "learn this start-up (see its places above), then a test");
+  if (w.others)
+    return CHECK_MISSING;
+  if (!is_old)
+    return CHECK_GOOD;
+  return l[GRAPHICS].is_system ? CHECK_OLD_GRAPHICS : CHECK_OWN_LIBRARY;
+}
+
+verdict firmware_check_game(const firmware_reader *r, uint64_t process, unsigned *stand_ins) {
+  library l[LIBRARIES];
+  needs w;
+  qb_agc_places places = {0};
+  const char *why = 0;
+  verdict v = read_all(r, process, l, &w, &places, &why, 1);
+  *stand_ins = 0;
+  if (!r->open()) /* what was read last may be rubbish */
+    return CHECK_CLOSED;
+  if (v != CHECK_GOOD) /* what could not be read is not known to be missing */
+    return v;
+  *stand_ins = w.stand_ins;
+  return w.others ? CHECK_MISSING : w.graphics || why ? CHECK_OLD_GRAPHICS : CHECK_GOOD;
 }

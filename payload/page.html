@@ -208,8 +208,8 @@ function card(g) {
 
 /* ---- a new firmware, and the report ---- */
 const NEW = {
-  new: ["Open a PS5 game that is not a backport", "Save your games first. The game is only looked at, to see whether QSSR can work here. Nothing in it is changed."],
-  passed: ["not confirmed yet", "All that QSSR needs is there, so it may run. Your report below helps to confirm it."],
+  new: ["Open a PS5 game, best one that QSSR Bridge knows", "Save your games first. The game is only looked at, to see whether QSSR can work here. Nothing in it is changed."],
+  passed: ["not confirmed yet", "QSSR may run here. Your report below helps to confirm it."],
   failed: ["QSSR stays off", "Please report this below: it tells us what is missing. You can look again with another game."],
   stopped: ["QSSR stays off", "During the last try the console stopped, a game ended badly, or the console was switched off with a game open. If it was not switched off, please report it below before you try again."],
 };
@@ -228,7 +228,7 @@ function report(data) {
   if (f.result) out.push(`Result: ${f.result}`);
   if (l) {
     const g = data.games.find(g => g.title === l.title);
-    out.push(`${g ? g.name : ""} ${l.title}: ${l.what}, ${l.rate < 0 ? "no" : l.rate} fps, drawn at ${l.lines || "?"}p, ` +
+    out.push(`${g ? g.name : ""} ${l.runs}: ${l.what}, ${l.rate < 0 ? "no" : l.rate} fps, drawn at ${l.lines || "?"}p, ` +
       `${l.refused} frames refused, sharpness ${g ? g.sharpness : "?"} %`);
   }
   /* not the page's own address: that is of the reader's home */
@@ -252,7 +252,7 @@ function tell(data) {
   const text = report(data), box = $("report");
   if (text === box.value) return;
   if (document.activeElement !== box) box.value = text; /* keeps what is being selected */
-  const what = `firmware ${data.firmware.version}` + (data.live ? `, ${data.live.title}` : "");
+  const what = `firmware ${data.firmware.version}` + (data.live ? `, ${data.live.runs}` : "");
   $("works").href = link(`Works: ${what}`, text);
   $("github").href = link(`Report: ${what}`, text);
   $("wrong").href = link(`Problem: ${what}`, text);
@@ -264,7 +264,7 @@ function fallback(on) {
 }
 async function send(result) {
   if (!now) return;
-  const f = now.firmware, game = now.live ? now.live.title : "none", to = new URL(DSN), note = $("note").value;
+  const f = now.firmware, game = now.live ? now.live.runs : "none", to = new URL(DSN), note = $("note").value;
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
   const time = new Date().toISOString(), says = (text, bad) => {
     $("sent").textContent = text;

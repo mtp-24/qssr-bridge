@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "store.h"
 #include "../core/fself.h"
+#include "../core/qssr_library.h"
 #include "log.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -43,30 +44,55 @@ static void say_hash(const uint8_t *b, size_t len) {
   say("the user's file: %lu bytes, sha256 %s", (unsigned long)len, text);
 }
 
+static const char *user_file(void) {
+  return access(USER_FILE, F_OK) && !access(USER_FILE_TOO, F_OK) ? USER_FILE_TOO : USER_FILE;
+}
+
+/* Reads and opens it; lib.file is 0 if it is not the right one. */
+static qb_file_kind open_library(qb_library *lib, int *is_there, int is_told) {
+  size_t len = 0;
+  uint8_t *file = read_all(user_file(), &len);
+  qb_file_kind kind = QB_FILE_UNKNOWN;
+  *lib = (qb_library){.file = malloc(QSSR_FILE_MOST)};
+  *is_there = file != 0;
+  if (file && is_told)
+    say_hash(file, len);
+  if (file && lib->file)
+    kind = qb_library_open(file, len, lib);
+  free(file);
+  if (kind == QB_FILE_RIGHT && is_told)
+    say("it is QSSR's library of SDK %s", qb_library_sdk(lib));
+  if (kind != QB_FILE_RIGHT) {
+    free(lib->file);
+    lib->file = 0;
+  }
+  return kind;
+}
+
 const char *store_check(void) {
-  size_t len;
-  uint8_t *b = read_all(USER_FILE, &len);
-  if (!b)
+  qb_library lib;
+  int is_there;
+  qb_file_kind k = open_library(&lib, &is_there, 1);
+  free(lib.file);
+  if (!is_there)
     return "put your libScePsmlMfsr2b.prx into " QB_FOLDER;
-  say_hash(b, len);
-  qb_file_kind k = qb_library_identify(b, len);
-  free(b);
   switch (k) {
   case QB_FILE_RIGHT:
     return 0;
   case QB_FILE_ENCRYPTED:
     return "your QSSR file is still encrypted: a decrypted one is needed";
   case QB_FILE_MODIFIED:
-    return "your QSSR file was changed by a mod: the original is needed";
+    return "your QSSR file was changed in a way this does not know: another copy is needed";
   default:
-    return "your QSSR file is another version than the one this works with";
+    return "the QSSR file in " QB_FOLDER
+           " is another version than those this works with, or damaged";
   }
 }
 
 int store_changed(void) {
   static struct stat before;
   struct stat now;
-  if (stat(USER_FILE, &now))
+  if (stat(user_file(), &now))
     memset(&now, 0, sizeof now);
   int is_new = now.st_size != before.st_size || now.st_mtime != before.st_mtime;
   before = now;
@@ -93,26 +119,27 @@ static int same_as(const char *path, const uint8_t *b, size_t len) {
   return same;
 }
 
-const char *store_build(const qb_game *g, const uint32_t sdk[2], const char **folder) {
+const char *store_build(const qb_game *g, const uint32_t sdk[2], unsigned stand_ins,
+                        const char **folder) {
   static char dir[64];
   char path[128], part[128];
-  size_t len, room, n = 0;
+  size_t room, n = 0;
+  qb_library lib;
+  int is_there;
   const char *why = "the copy of the library can't be written: is there free space?";
   snprintf(dir, sizeof dir, QB_FOLDER "/games/%s", g->title);
   snprintf(path, sizeof path, "%s/" COPY_NAME, dir);
   snprintf(part, sizeof part, QB_FOLDER "/%s.part", g->title);
   mkdir(QB_FOLDER "/games", 0755);
   mkdir(dir, 0755);
-  uint8_t *file = read_all(USER_FILE, &len), *out = 0;
-  if (!file)
-    return "your QSSR file can't be read any more";
-  const char *bad = qb_library_identify(file, len) == QB_FILE_RIGHT
-                        ? 0
-                        : "your QSSR file changed just now: close the game and open it again";
-  if (!bad)
-    bad = qb_library_place(file, len, &g->image, sdk);
-  if (!bad && (room = qb_library_sign(file, len, 0, 0)) && (out = malloc(room)))
-    n = qb_library_sign(file, len, out, room);
+  uint8_t *out = 0;
+  open_library(&lib, &is_there, 0);
+  if (!lib.file)
+    return is_there ? "your QSSR file changed just now: close the game and open it again"
+                    : "your QSSR file can't be read any more";
+  const char *bad = qb_library_place(&lib, &g->image, sdk, stand_ins);
+  if (!bad && (room = qb_library_sign(&lib, 0, 0)) && (out = malloc(room)))
+    n = qb_library_sign(&lib, out, room);
   if (bad)
     why = bad;
   else if (!n)
@@ -120,7 +147,7 @@ const char *store_build(const qb_game *g, const uint32_t sdk[2], const char **fo
   else if (!write_all(part, out, n) && !rename(part, path) && same_as(path, out, n))
     why = 0;
   free(out);
-  free(file);
+  free(lib.file);
   *folder = dir;
   return why;
 }

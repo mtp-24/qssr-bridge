@@ -8,6 +8,7 @@
 | Showing a folder to a running game by a read-only mount (`payload/mount.c`) | DOAX3VR2's `mount_libs` | GPL-3.0 |
 | The ten places of GTA 6's pool size (`games/gta6/build_01.002.001.h`) | ps5-mvfg | GPL-3.0 |
 | Answering a settings page from the payload's own waits, and finding the console's address without sending anything (`payload/web.c`) | FGNG's `loader/web.c` | GPL-3.0-or-later |
+| Which three functions older firmwares lack and what they do, and the QSSR build of SDK 12.00 (`agent/stand_ins.c`: the idea, written anew) | VI.QSSR by Clippy95, and its backport by rdmrocha | GPL-3.0 |
 | Telling a crash from a normal end by the console's crash folder (`payload/process.c`; the idea) | Leonida Enhanced | none stated: only the idea, no code |
 
 Nothing of Sony's or of a game's is in this repository: only facts such as names, offsets and sizes.

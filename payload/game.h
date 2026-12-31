@@ -7,7 +7,13 @@
 #include <stdint.h>
 
 /* tests/games.c refuses a description that goes past these */
-enum { QB_MAX_GAMES = 64, QB_MAX_HOOKS = 24, QB_MAX_SIZES = 4, QB_STAGE_ALL = 5 };
+enum {
+  QB_MAX_GAMES = 64,
+  QB_MAX_HOOKS = 24,
+  QB_MAX_SIZES = 4,
+  QB_MAX_TITLES = 4,
+  QB_STAGE_ALL = 5
+};
 
 /* A pointer in the game that will lead to our agent. It is changed only if it holds what is said
  * here. */
@@ -46,7 +52,11 @@ enum {
 
 typedef struct {
   const char *name;
-  const char *title;   /* title id */
+  const char *title; /* title id: of the one it was tried with, and the name of its settings */
+  /* Optional. The same game's in other regions. It is still compared with everything here before
+   * QSSR goes in, so one that turns out to be another program is left alone. Only what `early`
+   * changes is compared by itself, place by place. */
+  const char *other_titles[QB_MAX_TITLES + 1];
   const char *version; /* for messages */
   /* How many functions the program imports. This tells versions apart, so no two versions of a game
    * may have the same number, and a game with several can't have an `early` step. */
