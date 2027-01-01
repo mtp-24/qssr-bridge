@@ -9,7 +9,7 @@ mkdir -p $T
 CC="clang -arch x86_64 -mavx2 -O1 -std=gnu11 -Wno-everything $AGENT_OPTIONS"
 $CC -DQB_FOLDER='"."' -o $T/session tests/real/session.c tests/real/console_libs.c core/*.c \
   games/*/game*.c build/games.c payload/session.c payload/thread.c payload/hooks.c payload/memory.c \
-  payload/marker.c payload/menu.c payload/settings.c payload/store.c payload/agc.c payload/program.c -lm || exit 1
+  payload/marker.c payload/menu.c payload/new_version.c payload/search.c payload/settings.c payload/store.c payload/agc.c payload/program.c -lm || exit 1
 $CC -o $T/frames tests/real/frames.c tests/real/console_libs.c core/*.c games/*/game*.c payload/memory.c \
   payload/agc.c -lm || exit 1
 # the look at a new firmware, at the real libraries
@@ -80,7 +80,7 @@ for g in $GAMES; do
   echo $g old-graphics 0
   case $g in pragmata) ;; *) echo $g all other-region;; esac
   for n in 0 1 2 3 4 5; do echo $g stage $n; done
-  [ $g = gta6 ] && for s in "late 0" "late-scales 0" "late-cached 0" "rollback 0" "cached 0" \
+  [ $g = gta6 ] && for s in "new-version 0" "late 0" "late-scales 0" "late-cached 0" "rollback 0" "cached 0" \
     "cached 1"; do echo $g $s; done
 done | run_all
 [ -f "$LIBS/backport/libSceAgc.sprx" ] && for g in $GAMES; do echo $g all other-library; done | run_all
@@ -131,6 +131,8 @@ for c in gta6,ff7r ff7r,sh2 sh2,stellar stellar,gta6; do echo ${c%,*}:page-last,
 for g in $GAMES; do echo $g:left-off,$g:stays-off chain 0; done | run_all
 echo gta6:left-off,ff7r,gta6:stays-off chain 0 | run_all
 for g in $GAMES; do echo $g:no-buttons,$g:still-none chain 0; done | run_all
+# a version nobody has added, opened twice, and then one we know
+echo gta6:new-version,gta6:new-version,gta6 chain 0 | run_all
 # a refusal in between, and three or more in a row
 for c in gta6:other-version,ff7r ff7r:other-version,sh2 sh2:other-version,sh2-107 sh2-107:other-version,gta6 \
   gta6,sh2:other-imports,ff7r ff7r,gta6:other-mod,sh2-107 sh2,ff7r:other-mod,gta6 sh2-107,gta6:no-controller,gta6 \

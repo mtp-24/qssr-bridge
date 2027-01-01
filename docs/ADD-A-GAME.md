@@ -34,6 +34,16 @@ The build and the list of games pick the folder up by themselves. Start from the
 into `game.h`, as in `games/silent_hill_2`. The payload picks the version by its number of imports. If the code itself has
 to differ, let a define in the build header say so.
 
+**Help with a new version of a game**: `tools/marks.py` makes "marks" from the version you have, short stretches of code around
+each use of an address, kept as hashes. On a version that nobody has added, the payload looks for them (`payload/search.c`),
+only by reading, and puts the addresses in its report. So somebody who has that version can send them without a copy of the program changing hands.
+```
+python3 tools/marks.py eboot.bin games/<name>/build_<version>.h <PREFIX> games/<name>/marks_<version>.h
+```
+Set `.marks` in `game.c`. Make them again whenever the build header changes. For now only GTA 6 has them. In the report `EXECUTE 62eae60 2`
+means that two marks agree, `2:1` that one says something else, `~2` that both only stand at a distance in the same function, `-` that nothing fits. It is a start, not a proof: the
+layout of the game's objects may have changed too. QSSR never goes in by these addresses alone.
+
 **Another region** has another title id, and the payload knows a game only by that. Never just change the id: first run step
 1 on that region's program. If the number of imports, the slots and the code at your addresses are the same, add
 the id to the game's `other_titles`. The ids there now came without a look at those programs; the payload's own checks refuse one that differs. If not, treat it as another version, with a build header of its

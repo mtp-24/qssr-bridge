@@ -9,6 +9,7 @@
 #include "stellar_game.h"
 #include "pragmata_game.h"
 #include "../../payload/firmware.h"
+#include "../../payload/new_version.h"
 #include "../../payload/game.h"
 #include "../../payload/log.h"
 #include "../../payload/marker.h"
@@ -653,7 +654,7 @@ int process_find(const char *const *titles, char title[TITLE_LEN + 1], char othe
     set_scales(0x3f2aaaab3f2aaaab);
   if (is("late-cached"))
     set_scales(0x3f8000003f000000);
-  if (is("other-version"))
+  if (is("other-version") || is("new-version"))
     program[is_gta ? 0xc7a3e1 + 3 : g->hooks[2].off] ^= 1;
   if (is("other-code"))
     program[g->checks[number].off + 7] ^= 1;
@@ -680,6 +681,12 @@ int process_alive(void) {
   if (is("blind") && mounted)
     return -1;
   return running;
+}
+int process_is_whole(void) {
+  return running;
+}
+int process_read_code(uint64_t at, void *to, size_t n) {
+  return process_code.read(at, to, n);
 }
 int process_was_closed(void) {
   return !crashed;
@@ -708,6 +715,19 @@ int process_import_is(uint32_t off, const char *nid) {
   for (int i = 0; i < g->nhooks; i++)
     if (g->hooks[i].off == off)
       return !strcmp(g->hooks[i].nid, nid);
+  return 0;
+}
+uint32_t process_import_find(const char *nid) {
+  for (int i = 0; i < g->nhooks; i++)
+    if (g->hooks[i].nid && !strcmp(g->hooks[i].nid, nid))
+      return g->hooks[i].off;
+  return 0;
+}
+uint32_t process_code_len(void) {
+  return is("new-version") ? 0x2345678 : 0;
+}
+int process_describe(char *version, size_t room) {
+  snprintf(version, room, "%s", is("new-version") ? "09.999.000" : g->version);
   return 0;
 }
 uint64_t process_function(const char *library, const char *nid) {
@@ -2003,7 +2023,7 @@ int main(int argc, char **argv) {
     check(goes_on(), "the game goes on");
   } else { /* refusals before anything is changed */
     /* GTA 6 was prepared already: ten times the pool, the scales and those back again */
-    int prepared = is_gta && !is("late") && !is("other-version");
+    int prepared = is_gta && !is("late") && !is("other-version") && !is("new-version");
     int before = prepared ? 12 : is_pg && !is("late") ? 2 : 0; /* Pragmata: 18 bytes, and back */
     check(left_with == 0 && !marker && writes == before,
           before ? "refused: only its smaller pool stays" : "refused, nothing changed");
@@ -2011,6 +2031,10 @@ int main(int argc, char **argv) {
     check(!is_gta || has_stock_scales(), "no 1080p without QSSR");
     check(!prepared || told("open it again"), "the user is told to open it again");
     check(goes_on(), "the game goes on");
+    int looked = new_version_report()[0] != 0;
+    check(looked == !!(is("new-version") || (is("other-imports") && g->marks)) &&
+              !!told("Please send the report") == looked,
+          looked ? "a new version was looked at" : "no look: it is not a new version");
     printf("     %s\n", last_told);
   }
   if (is_gta && base_runs)

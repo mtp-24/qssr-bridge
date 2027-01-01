@@ -9,6 +9,7 @@
 #include "menu.h"
 #include "mount.h"
 #include "needs.h"
+#include "new_version.h"
 #include "process.h"
 #include "program.h"
 #include "settings.h"
@@ -115,6 +116,8 @@ static _Noreturn void leave_alone(const char *why) {
   end_well(why);
 }
 
+static _Noreturn void leave_version(const char *why);
+
 static void look_whether_it_runs(void) {
   int alive = process_alive();
   if (alive == 1) {
@@ -141,6 +144,27 @@ static void wait(int ms) {
 static void idle(int ms) {
   web_wait(ms);
   look_whether_it_runs();
+}
+
+static int may_look_on(void) {
+  idle(1);
+  for (int i = 0; i < 3; i++) { /* the list of programs may fail to be read once */
+    if (process_is_whole())
+      return 1;
+    wait(50);
+  }
+  return 0;
+}
+/* It is not a version we know, or something else changed it. In a new one we look for what we need.
+ * The run marker, if set, stays until then: should the look stop the console, we know. */
+static _Noreturn void leave_version(const char *why) {
+  if (new_version_is(game, title)) {
+    if (undo_early()) /* the search is for the game's own code */
+      tell("this start was prepared for QSSR. Close the game and open it again, after the look");
+    if (new_version_look(game, title, may_look_on))
+      why = "this version of the game is not supported yet. QSSR stays off";
+  }
+  leave_alone(why);
 }
 
 /* ---- waiting for a game ---- */
@@ -200,7 +224,7 @@ static void do_early(void) {
   if (r == QB_EARLY_TOO_LATE)
     leave_alone("too late for this game: close it and open it again");
   if (r == QB_EARLY_AGAIN)
-    leave_alone("the game is not as expected: another version, or another mod? QSSR stays off");
+    leave_version("the game is not as expected: another version, or another mod? QSSR stays off");
   if (r == QB_EARLY_FAILED)
     end_badly("the game could not be prepared: close the game");
 }
@@ -229,7 +253,7 @@ static void choose_version(void) {
         return;
       }
     if (facts.imports == last)
-      leave_alone("another version of the game than the ones this knows. QSSR stays off");
+      leave_version("another version of the game than the ones this knows. QSSR stays off");
     last = facts.imports;
   }
   leave_alone("the game's program can't be read. QSSR stays off");
@@ -247,8 +271,8 @@ static void wait_for_imports(void) {
   for (int good = 0; good < LOOKS;) {
     uint64_t now = 0;
     if (now_ms() > until)
-      leave_alone("the game's controller import is not as expected: another mod? "
-                  "QSSR stays off");
+      leave_version("the game's controller import is not as expected: another mod? "
+                    "QSSR stays off");
     wait(500);
     place.base = process_base();
     uint64_t want = place.base ? process_function(c->library, c->nid) : 0;
@@ -344,7 +368,7 @@ static void check_all(functions *f) {
   if (process_look(&facts) || facts.base != place.base)
     leave_alone("the game's list of libraries can't be read. QSSR stays off");
   if (facts.imports != game->imports)
-    leave_alone("another version of the game than the one this knows. QSSR stays off");
+    leave_version("another version of the game than the one this knows. QSSR stays off");
   if (facts.has_our_qssr)
     leave_alone("QSSR is in this game already. For a fresh start, close it and open it again");
   if (facts.has_own_qssr)
@@ -358,7 +382,7 @@ static void check_all(functions *f) {
     leave_alone(why ? why : "this game has what QSSR needs now: close it and open it again");
   }
   if ((why = check_sdk()) || (why = check_hooks()) || (why = check_code()))
-    leave_alone(why);
+    leave_version(why);
   if ((why = firmware_suits_game(&stand_ins, &is_certain))) {
     if (is_certain && process_alive() == 1 && undo_early())
       tell(

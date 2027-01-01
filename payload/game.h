@@ -4,6 +4,7 @@
 #include "../agent/qb_agent.h"
 #include "../core/library_build.h"
 #include "memory.h"
+#include "search.h"
 #include <stdint.h>
 
 /* tests/games.c refuses a description that goes past these */
@@ -58,6 +59,9 @@ typedef struct {
    * changes is compared by itself, place by place. */
   const char *other_titles[QB_MAX_TITLES + 1];
   const char *version; /* for messages */
+  /* Optional, made by tools/marks.py. What to look for in a version of this game that nobody has
+   * added yet: see payload/new_version.h. */
+  const qb_marks *marks;
   /* How many functions the program imports. This tells versions apart, so no two versions of a game
    * may have the same number, and a game with several can't have an `early` step. */
   uint32_t imports;

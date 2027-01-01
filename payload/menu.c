@@ -2,6 +2,7 @@
 #include "menu.h"
 #include "firmware.h"
 #include "log.h"
+#include "new_version.h"
 #include "version.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -119,6 +120,19 @@ static void add_game(text *t, const qb_game *g) {
   add(t, "]}");
 }
 
+static void add_lines(text *t, const char *lines) {
+  add(t, "[");
+  for (const char *l = lines; *l;) {
+    char line[160];
+    size_t n = strcspn(l, "\n");
+    snprintf(line, sizeof line, "%.*s", (int)n, l);
+    add(t, l == lines ? "" : ",");
+    add_string(t, line);
+    l += n + (l[n] == '\n');
+  }
+  add(t, "]");
+}
+
 static void add_firmware(text *t) {
   static const char *const states[] = {
       [FIRMWARE_KNOWN] = "known",   [FIRMWARE_PASSED] = "passed",   [FIRMWARE_NEW] = "new",
@@ -131,16 +145,9 @@ static void add_firmware(text *t) {
   add_string(t, f->version);
   add(t, ",\"state\":\"%s\",\"result\":", states[f->state]);
   add_string(t, f->result);
-  add(t, ",\"report\":[");
-  for (const char *l = f->report; *l;) { /* line by line */
-    char line[160];
-    size_t n = strcspn(l, "\n");
-    snprintf(line, sizeof line, "%.*s", (int)n, l);
-    add(t, l == f->report ? "" : ",");
-    add_string(t, line);
-    l += n + (l[n] == '\n');
-  }
-  add(t, "]}");
+  add(t, ",\"report\":");
+  add_lines(t, f->report);
+  add(t, "}");
 }
 
 size_t menu_json(char *to, size_t room) {
@@ -159,6 +166,8 @@ size_t menu_json(char *to, size_t room) {
   }
   add(&t, "]");
   add_firmware(&t);
+  add(&t, ",\"look\":"); /* at a version of a game that nobody has added yet */
+  add_lines(&t, new_version_report());
   if (live)
     add_live(&t);
   add(&t, "}");

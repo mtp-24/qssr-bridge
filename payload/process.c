@@ -3,6 +3,7 @@
 #include "firmware_check.h"
 #include "game.h"
 #include "log.h"
+#include "map.h"
 #include "module.h"
 #include <dirent.h>
 #include <elf.h>
@@ -232,11 +233,12 @@ static int data_write(uint64_t at, const void *from, size_t n) {
   return 0;
 }
 
-static int code_access(uint64_t at, uint8_t *b, size_t n, int write) {
+static int code_access(uint64_t at, uint8_t *b, size_t n, int write, int is_checked) {
   while (n) {
     unsigned long physical = 0, len = 0;
     size_t k = to_page_end(at, n);
-    if (process_alive() != 1 || kernel_proc_getpaddr(game, at, &physical, &len) || !physical)
+    if ((!is_checked && process_alive() != 1) || kernel_proc_getpaddr(game, at, &physical, &len) ||
+        !physical)
       return -1;
     intptr_t view = KERNEL_ADDRESS_DMAP_BASE + physical;
     if (write ? kernel_copyin(b, view, k) : kernel_copyout(view, b, k))
@@ -246,10 +248,13 @@ static int code_access(uint64_t at, uint8_t *b, size_t n, int write) {
   return 0;
 }
 static int code_read(uint64_t at, void *to, size_t n) {
-  return code_access(at, to, n, 0);
+  return code_access(at, to, n, 0, 0);
+}
+int process_read_code(uint64_t at, void *to, size_t n) {
+  return code_access(at, to, n, 0, 1);
 }
 static int code_write(uint64_t at, const void *from, size_t n) {
-  return code_access(at, (uint8_t *)from, n, 1);
+  return code_access(at, (uint8_t *)from, n, 1, 0);
 }
 
 const qb_memory process_data = {data_read, data_write};
@@ -266,32 +271,32 @@ void process_make_executable(uint64_t at, uint64_t len) {
     kernel_set_vmem_protection(game, (intptr_t)at, len, now | 4);
 }
 
-long process_stack_left(uint64_t at) {
+/* The system's list of the game's memory, or 0. Caller frees. */
+static uint8_t *memory_map(size_t *len) {
   int name[4] = {CTL_KERN, KERN_PROC, KERN_PROC_VMMAP, game};
-  size_t len = 0;
-  long left = 0;
-  uint64_t from = 0, to = 0;
-  if (sysctl(name, 4, 0, &len, 0, 0) || !len)
+  *len = 0;
+  if (sysctl(name, 4, 0, len, 0, 0) || !*len)
     return 0;
-  len += len / 4;
-  uint8_t *map = malloc(len);
-  if (map && !sysctl(name, 4, map, &len, 0, 0))
-    for (size_t i = 0; i + 64 <= len;) {
-      int size = *(int *)(map + i), protection = *(int *)(map + i + 56);
-      uint64_t low = *(uint64_t *)(map + i + 8), high = *(uint64_t *)(map + i + 16);
-      if (size < 64)
-        break;
-      i += (size_t)size;
-      if ((protection & 3) != 3)
-        continue;
-      if (low != to)
-        from = low; /* entries come in address order */
-      to = high;
-      if (at > low && at <= high) {
-        left = (long)(at - from);
-        break;
-      }
-    }
+  *len += *len / 4;
+  uint8_t *map = malloc(*len);
+  if (map && !sysctl(name, 4, map, len, 0, 0))
+    return map;
+  free(map);
+  return 0;
+}
+uint32_t process_code_len(void) {
+  size_t len;
+  uint64_t base = process_base();
+  uint8_t *map = base ? memory_map(&len) : 0;
+  uint32_t n = map ? map_code_len(map, len, base) : 0;
+  free(map);
+  return n;
+}
+
+long process_stack_left(uint64_t at) {
+  size_t len;
+  uint8_t *map = memory_map(&len);
+  long left = map ? map_room_below(map, len, at) : 0;
   free(map);
   return left;
 }
@@ -365,7 +370,18 @@ int process_look(process_facts *f) {
   return f->base ? 0 : -1;
 }
 
-int process_import_is(uint32_t off, const char *nid) {
+/* 1 = this entry of the program's list of imports is the function `nid` */
+static int is_import(const Elf64_Rela *r, const char *nid) {
+  Elf64_Sym s;
+  char name[12] = "";
+  uint64_t index = ELF64_R_SYM(r->r_info);
+  return (index + 1) * sizeof s <= tables[TAB_SYMBOLS_LEN] &&
+         !kernel_read(tables[TAB_SYMBOLS] + index * sizeof s, &s, sizeof s) &&
+         s.st_name + 11ull <= tables[TAB_NAMES_LEN] &&
+         !kernel_read(tables[TAB_NAMES] + s.st_name, name, 11) && !strcmp(name, nid);
+}
+/* The first entry for the place `off` (0: any place) that holds `nid`: its place, or 0 */
+static uint64_t import_place(uint64_t off, const char *nid) {
   Elf64_Rela r[128];
   uint64_t n = tables[TAB_IMPORTS_LEN] / sizeof *r;
   for (uint64_t i = 0; i < n; i += 128) {
@@ -373,18 +389,21 @@ int process_import_is(uint32_t off, const char *nid) {
     if (kernel_read(tables[TAB_IMPORTS] + i * sizeof *r, r, k * sizeof *r))
       return 0;
     for (uint64_t j = 0; j < k; j++) {
-      Elf64_Sym s;
-      char name[12] = "";
-      uint64_t index = ELF64_R_SYM(r[j].r_info);
-      if (r[j].r_offset != off)
+      if (off && r[j].r_offset != off)
         continue;
-      return (index + 1) * sizeof s <= tables[TAB_SYMBOLS_LEN] &&
-             !kernel_read(tables[TAB_SYMBOLS] + index * sizeof s, &s, sizeof s) &&
-             s.st_name + 11ull <= tables[TAB_NAMES_LEN] &&
-             !kernel_read(tables[TAB_NAMES] + s.st_name, name, 11) && !strcmp(name, nid);
+      if (is_import(&r[j], nid))
+        return r[j].r_offset;
+      if (off)
+        return 0;
     }
   }
   return 0;
+}
+int process_import_is(uint32_t off, const char *nid) {
+  return off && import_place(off, nid) == off;
+}
+uint32_t process_import_find(const char *nid) {
+  return (uint32_t)import_place(0, nid);
 }
 
 static int handle_of(const char *library, uint32_t *handle) {

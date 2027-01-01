@@ -4,8 +4,8 @@ One payload that gives PS5 games Sony's QSSR upscaler on a base PS5. Send it onc
 and close your games as you like. It enables QSSR, with a page for its settings, and does nothing else.
 
 **Status: proof of concept.** Except where the table says so, the versions below have run QSSR on a console, in short
-tests. GTA 6 and Pragmata ran there with the settings page, the saved settings and every drawing size; the other games ran
-with earlier builds. Long sessions, FF7 Rebirth's fights and cutscenes, and rest mode are untested.
+tests. All five games started and ran QSSR with this version, for a minute or two each. The settings page, the saved settings
+and every drawing size were tried in GTA 6 and Pragmata with an earlier one. Long sessions, FF7 Rebirth's fights and cutscenes, and rest mode are untested.
 
 **What to expect.** The picture is about as good as the game's own, or better where the game has no modern upscaler. The
 gain is time: with the frame limit opened by a separate payload, FF7 Rebirth ran at 57 to 61 pictures a second instead of 50
@@ -22,7 +22,8 @@ to 53, and Stellar Blade mostly at 63 to 80 instead of 54 to 65 (the second figu
 | [Stellar Blade](docs/STELLAR-BLADE.md) | 01.014.001 (PPSA13195) | **Balanced mode only**: up to 1080p, made into 4K | runs, December 2026 |
 
 The same version from another region is accepted too, if it turns out to be the same program. Nobody has tried one yet: FF7 Rebirth PPSA08664, 08666 and 08670,
-GTA 6 PPSA01547, Silent Hill 2 PPSA08710, Stellar Blade PPSA13196, 13197 and 13198. The version must be the one in the table.
+GTA 6 PPSA01547, Silent Hill 2 PPSA08710, Stellar Blade PPSA13196, 13197 and 13198. The version must be the one in the table. On another version
+of GTA 6 QSSR stays off, but QSSR Bridge looks at it: please send the report from the settings page, it helps to add that version.
 
 Seen to work on firmware 14.42 only. It is made to run on others too, but nobody has tried: on any other firmware the payload
 first looks whether all is there, see below.

@@ -18,6 +18,9 @@ int process_was_closed(void); /* once gone: 1 = closed, 0 = crashed, or that can
 
 extern const qb_memory process_data; /* debugger access; read-only pages by the physical view */
 extern const qb_memory process_code; /* physical view only: for execute-only code */
+/* For reading a lot of it: does not look by itself whether the game still runs. Call
+ * process_is_whole() every now and then. */
+int process_read_code(uint64_t at, void *to, size_t n);
 
 typedef struct {
   uint64_t base;     /* the program's start */
@@ -30,6 +33,8 @@ int process_look(process_facts *f); /* 0 = done. Reads the loader's list and log
 uint64_t process_base(void);        /* 0 = not loaded yet */
 /* 1 = the program's own list says that this place holds the import `nid` */
 int process_import_is(uint32_t off, const char *nid);
+uint32_t process_import_find(const char *nid); /* the place that holds this import; 0 = none */
+uint32_t process_code_len(void);               /* the program's code, from its start; 0 = unknown */
 
 /* library: "libScePad.sprx" and so on, or QB_KERNEL. 0 = not there */
 uint64_t process_function(const char *library, const char *nid);

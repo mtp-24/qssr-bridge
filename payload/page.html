@@ -74,6 +74,11 @@
   <p class="soft" id="new-text"></p>
   <div class="buttons" id="again" hidden><button type="button">Try again</button></div>
 </section>
+<section class="card playing" id="look" hidden>
+  <h2>A new version of a game</h2>
+  <p class="soft" id="look-text"></p>
+  <div class="buttons" id="look-send" hidden><button id="send-look" type="button">Send the report</button></div>
+</section>
 <main id="games"></main>
 <h3>Last messages</h3>
 <div class="card"><ul id="messages"></ul></div>
@@ -223,6 +228,16 @@ function firmware(f) {
 }
 $("again").firstElementChild.onclick = () => change("firmware", "again", 1);
 
+const LOOKED = "New version";
+const looked = lines => lines[0].split(", ").slice(0, 2).join(" ");
+function look(data) {
+  const lines = data.look;
+  $("look").hidden = !lines.length || !!data.live; /* not while another game is played */
+  $("look-send").hidden = !DSN;
+  if (lines.length) $("look-text").textContent = `${looked(lines)} is not supported yet, so QSSR stays off. ` +
+    "We looked for what QSSR needs in it, and nothing was changed. Please send us the report below: it helps us add this version.";
+}
+
 function report(data) {
   const f = data.firmware, l = data.live, out = [`QSSR Bridge ${data.version}, firmware ${f.version} (${f.state})`];
   if (f.result) out.push(`Result: ${f.result}`);
@@ -234,6 +249,7 @@ function report(data) {
   /* not the page's own address: that is of the reader's home */
   const messages = data.messages.filter(m => !m.includes("http"));
   if (messages.length) out.push("", "Last messages, newest first:", ...messages.map(m => "- " + m));
+  if (data.look.length) out.push("", "The look at a new version of a game:", ...data.look);
   if (f.report.length) out.push("", "The look at this firmware:", ...f.report);
   return out.join("\n");
 }
@@ -253,8 +269,9 @@ function tell(data) {
   if (text === box.value) return;
   if (document.activeElement !== box) box.value = text; /* keeps what is being selected */
   const what = `firmware ${data.firmware.version}` + (data.live ? `, ${data.live.runs}` : "");
+  const isNew = data.look.length && !data.live;
   $("works").href = link(`Works: ${what}`, text);
-  $("github").href = link(`Report: ${what}`, text);
+  $("github").href = link(isNew ? `${LOOKED}: ${looked(data.look)}` : `Report: ${what}`, text);
   $("wrong").href = link(`Problem: ${what}`, text);
 }
 /* the other ways to report: when there is no DSN, or sending failed */
@@ -264,7 +281,7 @@ function fallback(on) {
 }
 async function send(result) {
   if (!now) return;
-  const f = now.firmware, game = now.live ? now.live.runs : "none", to = new URL(DSN), note = $("note").value;
+  const f = now.firmware, game = result === LOOKED ? looked(now.look) : now.live ? now.live.runs : "none", to = new URL(DSN), note = $("note").value;
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
   const time = new Date().toISOString(), says = (text, bad) => {
     $("sent").textContent = text;
@@ -272,7 +289,7 @@ async function send(result) {
     $("sent").hidden = false;
   };
   const event = {
-    event_id: id, timestamp: time, platform: "other", level: result === "Works" ? "info" : "error",
+    event_id: id, timestamp: time, platform: "other", level: result === "Problem" ? "error" : "info",
     release: `qssr-bridge@${now.version}`, logger: "settings page",
     message: `${result}: firmware ${f.version}, ${game}`,
     fingerprint: [result, f.version, game], /* the same answers are counted together */
@@ -281,7 +298,7 @@ async function send(result) {
     sdk: { name: "qssr-bridge.page", version: now.version, settings: { infer_ip: "never" } },
   };
   const body = [{ event_id: id, sent_at: time }, { type: "event" }, event].map(x => JSON.stringify(x)).join("\n");
-  const buttons = [$("send-works"), $("send-wrong")];
+  const buttons = [$("send-works"), $("send-wrong"), $("send-look")];
   for (const b of buttons) b.disabled = true;
   says("Sending\u2026");
   let bad = "";
@@ -305,6 +322,7 @@ async function send(result) {
 }
 $("send-works").onclick = () => send("Works");
 $("send-wrong").onclick = () => send("Problem");
+$("send-look").onclick = () => { send(LOOKED); $("sent").scrollIntoView({ block: "center" }); };
 fallback(!DSN);
 $("copy").onclick = async () => {
   let ok = true;
@@ -322,6 +340,7 @@ $("copy").onclick = async () => {
 
 function draw(data) {
   firmware(data.firmware);
+  look(data);
   tell(data);
   const live = data.live, playing = live ? live.title : "";
   const games = [...data.games].sort((a, b) => (b.title === playing) - (a.title === playing));

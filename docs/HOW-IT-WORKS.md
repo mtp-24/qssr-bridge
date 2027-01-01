@@ -62,6 +62,9 @@ agent does it once, at the next controller read, and says so in `served`.
 - Sizes in `core/qssr_sizes.h` are measured, never guessed.
 
 ## A firmware nobody has tried
+A game's version that nobody has added is left alone. If the game brings marks (`games/gta6`), `payload/new_version.c` first
+looks for its known places in there, by reading only, for the report: see "A further version" in ADD-A-GAME.md.
+
 `payload/firmware.c` decides whether QSSR may run: on the firmwares in its list `known`, always. On any other one,
 `payload/firmware_check.c` looks at the first PS5 game that opens, by reading only:
 - the kernel's list of the game's libraries, in the form the SDK knows (`payload/module.h`);

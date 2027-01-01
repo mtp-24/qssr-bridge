@@ -7,6 +7,13 @@ ${CC:-clang} -O1 -g -fsanitize=address,undefined -std=gnu11 -Wall -Wextra -Werro
   -DQB_FOLDER='"build/tests"' -o build/tests/basic tests/basic.c core/*.c agent/command_check.c payload/memory.c \
   payload/hooks.c payload/marker.c payload/agc.c payload/program.c payload/settings.c || exit 1
 build/tests/basic || exit 1
+# looking for a game's places in a version nobody has added yet
+${CC:-clang} -O1 -g -fsanitize=address,undefined -std=gnu11 -Wall -Wextra -Werror \
+  -o build/tests/search tests/search.c payload/search.c || exit 1
+build/tests/search || exit 1
+${CC:-clang} -O1 -g -fsanitize=address,undefined -std=gnu11 -Wall -Wextra -Werror \
+  -o build/tests/new_version tests/new_version.c payload/new_version.c payload/search.c payload/map.c || exit 1
+build/tests/new_version || exit 1
 # a firmware nobody has tried yet
 ${CC:-clang} -O1 -g -fsanitize=address,undefined -std=gnu11 -Wall -Wextra -Werror \
   -DQB_FOLDER='"build/tests"' -o build/tests/firmware tests/firmware.c payload/firmware.c || exit 1

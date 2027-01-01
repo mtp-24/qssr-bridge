@@ -5,6 +5,7 @@
 #include "agent.h"
 #include "build_01.002.001.h"
 #include "haze.h"
+#include "marks_01.002.001.h"
 #include "../../build/agents/gta6_01.002.001.h"
 #include <string.h>
 
@@ -225,6 +226,7 @@ const qb_game qb_game_gta6 = {
     .title = "PPSA38500",
     .other_titles = {"PPSA01547"},
     .version = GTA6_VERSION,
+    .marks = &gta6_to_find,
     .imports = GTA6_IMPORTS,
     .spare_off = GTA6_SPARE,
     .image = {agent_text, sizeof agent_text, agent_rodata, sizeof agent_rodata},

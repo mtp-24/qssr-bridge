@@ -188,6 +188,12 @@ live = json.loads(ask("GET /state")[2])["live"]
 check("could not be set up" in live["what"] and not live["waits"], "a failure is not hidden by a change that waits")
 end(p)
 
+p = start(GTA, "newer")
+state = json.loads(ask("GET /state")[2])
+check(len(state["look"]) == 3 and state["look"][0].startswith("GTA 6 PPSA01547, version 01.003.001,") and
+      "live" not in state, "the look at a new version of a game")
+end(p)
+
 p = start(GTA, "lacks")
 head = ask("GET /")[1]
 check("connect-src 'self' https://*.sentry.io;" in head and "form-action 'none'" in head,
