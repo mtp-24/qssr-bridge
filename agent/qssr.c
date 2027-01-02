@@ -58,17 +58,31 @@ int qb_give_up(const char *why, uint32_t error) {
 /* ---- the set-up ---- */
 
 /* The one state of libSceAgc in which QSSR's own sceAgcInit finds nothing left to do. In
- * any other it would change the game's graphics set-up. */
-static int agc_fits(void) {
+ * any other it would change the game's graphics set-up. `second` is a second AGC version a
+ * game may have registered (an older SDK's own); it is not work left to do, so it is not
+ * looked at here. */
+/* 0: the state QSSR needs. Else which fact is not so: 1 version, 2 fresh, 3 ready, 4 list. */
+static int agc_wrong_field(void) {
   const qb_agc_places *p = &qb.agc_places;
-  return AGC(uint32_t, p->version) == AGC_VERSION && !AGC(uint32_t, p->second) &&
-         !AGC(uint8_t, p->fresh) && AGC(uint8_t, p->ready) == 1 && !AGC(uint64_t, p->list);
+  if (AGC(uint32_t, p->version) != AGC_VERSION)
+    return 1;
+  if (AGC(uint8_t, p->fresh))
+    return 2;
+  if (AGC(uint8_t, p->ready) != 1)
+    return 3;
+  if (AGC(uint64_t, p->list))
+    return 4;
+  return 0;
+}
+static int agc_fits(void) {
+  return agc_wrong_field() == 0;
 }
 
 static int wait_for_graphics(int game_is_ready, uint64_t keep_free) {
   uint64_t at = 0;
-  if (!agc_fits() || !game_is_ready) {
-    qb.error = (uint32_t)(agc_fits() << 1 | (game_is_ready != 0));
+  int field = agc_wrong_field();
+  if (field || !game_is_ready) {
+    qb.error = (uint32_t)(field << 2 | (field == 0) << 1 | (game_is_ready != 0));
     return QB_AGAIN;
   }
   int e = qb.available(0, qb.direct_memory, PAGE_64K, &at, &qb.free_memory);

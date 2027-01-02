@@ -3,6 +3,7 @@
 #include "../../payload/pssr1.h"
 #include "agent.h"
 #include "build_01.014.001.h"
+#include "marks_01.014.001.h"
 #include "../../build/agents/stellar_blade_01.014.001.h"
 
 #define PSSR(i, name, nid, fn) PSSR1_HOOK(SB_SLOT_PSSR + 8 * (i), name, nid, fn)
@@ -41,6 +42,7 @@ const qb_game qb_game_stellar_blade = {
     .title = "PPSA13195",
     .other_titles = {"PPSA13196", "PPSA13197", "PPSA13198"},
     .version = SB_VERSION,
+    .marks = &sb_to_find,
     .imports = SB_IMPORTS,
     .spare_off = SB_SPARE,
     .image = {agent_text, sizeof agent_text, agent_rodata, sizeof agent_rodata},

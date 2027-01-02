@@ -3,6 +3,7 @@
 #include "../../payload/pssr1.h"
 #include "agent.h"
 #include "build_01.200.000.h"
+#include "marks_01.200.000.h"
 #include "../../build/agents/pragmata_01.200.000.h"
 
 static const qb_hook hooks[] = {
@@ -137,6 +138,7 @@ const qb_game qb_game_pragmata = {
     .name = "Pragmata",
     .title = "PPSA02530",
     .version = PG_VERSION,
+    .marks = &pg_to_find,
     .imports = PG_IMPORTS,
     .spare_off = PG_SPARE,
     .image = {agent_text, sizeof agent_text, agent_rodata, sizeof agent_rodata},
@@ -146,7 +148,6 @@ const qb_game qb_game_pragmata = {
     .checks = checks,
     .nchecks = sizeof checks / sizeof *checks,
     .setup_off = 0,
-    .starts_off = 1,
     .sizes = PG_SIZES, /* about 10 % slower than FSR 1 for much the same picture */
     .fill_state = fill_state,
     .early = early,

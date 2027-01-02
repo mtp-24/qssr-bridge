@@ -22,6 +22,10 @@ build/tests/firmware || exit 1
 ${CC:-clang} -O1 -g -fsanitize=address,undefined -std=gnu11 -Wall -Wextra -Werror \
   -o build/tests/games tests/games.c games/*/game*.c build/games.c payload/memory.c || exit 1
 build/tests/games || exit 1
+# Requiem's control of the engine request and its return to the game's selected upscaler
+${CC:-clang} -O1 -g -fsanitize=address,undefined -std=gnu11 -Wall -Wextra -Werror \
+  -o build/tests/requiem tests/requiem.c || exit 1
+build/tests/requiem || exit 1
 # the settings page, over the network of this computer
 ${CC:-clang} -O1 -g -fsanitize=address,undefined -std=gnu11 -Wall -Wextra -Werror -DWEB_PORT=18716 \
   -DQB_FOLDER='"build/tests"' -o build/tests/web tests/web.c payload/web.c payload/menu.c payload/settings.c \

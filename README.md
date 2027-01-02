@@ -3,9 +3,10 @@
 One payload that gives PS5 games Sony's QSSR upscaler on a base PS5. Send it once after the console starts, then open
 and close your games as you like. It enables QSSR, with a page for its settings, and does nothing else.
 
-**Status: proof of concept.** Except where the table says so, the versions below have run QSSR on a console, in short
-tests. All five games started and ran QSSR with this version, for a minute or two each. The settings page, the saved settings
-and every drawing size were tried in GTA 6 and Pragmata with an earlier one. Long sessions, FF7 Rebirth's fights and cutscenes, and rest mode are untested.
+**Prerelease status.** Short gameplay checks covered the five previously supported games on firmware 14.42
+and the Pragmata backport on 4.03. Resident Evil Requiem is experimental and still needs console testing.
+GTA 6 sometimes reported that its startup space was occupied. Closing and reopening the game worked in our tests.
+Long sessions, FF7 Rebirth fights and cutscenes, and rest mode remain unverified.
 
 **What to expect.** The picture is about as good as the game's own, or better where the game has no modern upscaler. The
 gain is time: with the frame limit opened by a separate payload, FF7 Rebirth ran at 57 to 61 pictures a second instead of 50
@@ -15,7 +16,8 @@ to 53, and Stellar Blade mostly at 63 to 80 instead of 54 to 65 (the second figu
 |---|---|---|---|
 | [FF7 Rebirth](docs/FF7-REBIRTH.md) | 01.080 (PPSA08668) | **Performance mode only**: up to 1080p, made into 4K | runs, December 2026 |
 | [GTA 6](docs/GTA-6.md) | 01.002.001 (PPSA38500) | 1080p made into 4K | runs, December 2026 |
-| [Pragmata](docs/PRAGMATA.md) | 01.200.000 (PPSA02530) | 1536x864 made into 4K | runs, but about 10 % slower than without and no better: **starts off**, December 2026 |
+| [Pragmata](docs/PRAGMATA.md) | 01.200.000 (PPSA02530) | 1536x864 made into 4K | runs, December 2026 |
+| [Resident Evil Requiem](docs/RESIDENT-EVIL-REQUIEM.md) | 01.200.000 (PPSA31246), 780-import backport | 1080p to 4K, from the game's FSR 1 path | experimental, starts off, console test pending |
 | [Silent Hill 2](docs/SILENT-HILL-2.md) | 01.006 (PPSA08709), backport | up to 1080p, made into 4K | runs, December 2026 |
 | | 01.006, original | the same | untested |
 | | 01.007 (PPSA08709) | up to 1080p, made into 4K | runs at about 60 pictures a second, December 2026 |
@@ -23,10 +25,10 @@ to 53, and Stellar Blade mostly at 63 to 80 instead of 54 to 65 (the second figu
 
 The same version from another region is accepted too, if it turns out to be the same program. Nobody has tried one yet: FF7 Rebirth PPSA08664, 08666 and 08670,
 GTA 6 PPSA01547, Silent Hill 2 PPSA08710, Stellar Blade PPSA13196, 13197 and 13198. The version must be the one in the table. On another version
-of GTA 6 QSSR stays off, but QSSR Bridge looks at it: please send the report from the settings page, it helps to add that version.
+of a listed game QSSR stays off, but QSSR Bridge looks at it: please send the report from the settings page, it helps to add that version.
 
-Seen to work on firmware 14.42 only. It is made to run on others too, but nobody has tried: on any other firmware the payload
-first looks whether all is there, see below.
+Seen to work on firmware 14.42, and on 4.03 in a backport that brings its own `libSceAgc` (Pragmata 1.200.00). It is made to run
+on others too: on any other firmware the payload first looks whether all is there, see below.
 
 ## Use
 1. Get `libScePsmlMfsr2b.prx` from a game **you own** that comes with it. It is not in this repository, and please do
@@ -35,7 +37,7 @@ first looks whether all is there, see below.
    has run on a console so far. The name may also end in `.sprx`.
 2. Put it on the console at `/data/qssr-bridge/libScePsmlMfsr2b.prx`. You do this once.
 3. Send `qssr-bridge.elf`. It says "ready: open your game now", or that your firmware is new to it: see below.
-4. Open the game. QSSR switches itself on and says so, except in Pragmata, where it waits for the button. In FF7 Rebirth that is about half a minute after the game starts
+4. Open the game. QSSR defaults to on except in Resident Evil Requiem. Saved settings take priority. In FF7 Rebirth, QSSR starts about half a minute after the game starts
    reading the controller, often still at the title. In GTA 6 it is once the game draws its world.
 
 **GTA 6 and Pragmata must be opened after the payload is sent.** FF7 Rebirth may be open already.
@@ -78,7 +80,8 @@ sends it. *See the report* shows the text first, and nothing is sent until you t
 
 Reports go to a private inbox at [Sentry](https://sentry.io), a service for problem reports, and only the makers of QSSR
 Bridge read them. The page says what else Sentry sees. If a report can't be sent, for example because an ad blocker stops
-it, you can report on GitHub from the same place.
+it, you can report on GitHub from the same place. If the report is too long to fill in automatically,
+use **See the report → Copy** and paste the full text into the issue. Remove private details before posting.
 
 ### The settings page
 The same settings, for every game, on a phone or computer in **the same home network**: when the payload starts it shows an

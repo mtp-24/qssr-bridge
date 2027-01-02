@@ -43,7 +43,7 @@
  * thread's. */
 #define SB_PSSR          0x81398b0u  /* r.SIE.PSSR.Enable */
 #define SB_FSR2          0x81360f0u  /* r.FidelityFX.FSR2.Enabled */
-#define SB_FSR2_TEXTURES 0x8136120u  /* its option to change SB_TEXTURES; read at 0x2fa67a */
+#define SB_FSR2_TEXTURES 0x8136120u  /* r.FidelityFX.FSR2.AdjustMipBias, read at 0x2fa67a */
 #define SB_SIZE          0x81ed138u  /* r.ScreenPercentage */
 #define SB_SMALLEST      0x83931c8u  /* r.DynamicRes.MinScreenPercentage */
 #define SB_LARGEST       0x83931e0u  /* r.DynamicRes.MaxScreenPercentage */

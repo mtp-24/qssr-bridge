@@ -106,6 +106,24 @@ int process_find(const char *const *titles, char title[TITLE_LEN + 1], char othe
   return found;
 }
 
+int process_pid_of(const char *title) {
+  size_t len;
+  char *list = program_list(&len);
+  int found = 0;
+  const char *at;
+  const struct kinfo_proc *p;
+  if (!list)
+    return -1;
+  at = list;
+  while (!found && (p = next_game(&at, list + len))) {
+    char t[TITLE_LEN + 1];
+    if (!title_of(p->ki_pid, t) && !strcmp(t, title))
+      found = p->ki_pid;
+  }
+  free(list);
+  return found;
+}
+
 int process_alive(void) {
   size_t len;
   char *list = program_list(&len);
@@ -339,11 +357,11 @@ static void look_at_path(process_facts *f, const char *path, uint64_t handle, un
   }
 }
 
-int process_look(process_facts *f) {
+static int look_up(int pid, process_facts *f, int quiet) {
   uint64_t object = 0;
   unsigned needed = 0;
   int n = 0;
-  intptr_t proc = kernel_get_proc(game);
+  intptr_t proc = kernel_get_proc(pid);
   memset(f, 0, sizeof *f);
   memset(tables, 0, sizeof tables);
   if (!proc || kernel_copyout(proc + PROC_LOADED, &object, 8))
@@ -355,7 +373,8 @@ int process_look(process_facts *f) {
       return -1;
     uint64_t handle = word(o, MOD_HANDLE), base = word(o, MOD_BASE);
     kernel_read(word(o, MOD_PATH), path, sizeof path - 1);
-    say("module %lx at %lx %s", (long)handle, (long)base, path);
+    if (!quiet)
+      say("module %lx at %lx %s", (long)handle, (long)base, path);
     look_at_path(f, path, handle, &needed);
     if (!handle && !f->base && is_user(base)) {
       if (kernel_read(word(o, MOD_TABLES), tables, sizeof tables))
@@ -366,8 +385,17 @@ int process_look(process_facts *f) {
     object = word(o, MOD_NEXT);
   }
   f->has_libraries = needed == 31;
-  say("%d modules, the program at %lx has %u imports", n, (long)f->base, f->imports);
+  if (!quiet)
+    log_note("%d modules, the program at %lx has %u imports", n, (long)f->base, f->imports);
   return f->base ? 0 : -1;
+}
+
+int process_look(process_facts *f) {
+  return look_up(game, f, 0);
+}
+
+int process_look_pid(int pid, process_facts *f) {
+  return look_up(pid, f, 1);
 }
 
 /* 1 = this entry of the program's list of imports is the function `nid` */

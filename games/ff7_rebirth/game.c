@@ -3,6 +3,7 @@
 #include "../../payload/pssr1.h"
 #include "agent.h"
 #include "build_01.080.h"
+#include "marks_01.080.h"
 #include "../../build/agents/ff7_rebirth_01.080.h"
 
 #define PSSR(i, name, nid, fn) PSSR1_HOOK(FF7R_SLOT_PSSR + 8 * (i), name, nid, fn)
@@ -32,6 +33,7 @@ const qb_game qb_game_ff7_rebirth = {
     .state_len = sizeof(ff7r_state),
     .hooks = hooks,
     .nhooks = HOOKS,
+    .marks = &ff7r_to_find,
     .setup_off = 0,
     .fill_state = fill_state,
     .early = 0,

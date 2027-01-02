@@ -12,7 +12,7 @@ const char *hooks_check(const qb_game *g, const qb_place *p, const uint64_t *sto
       return "a place in the game can't be read";
     if (stock[i] && now == stock[i])
       continue;
-    say("%s holds %lx, expected %lx", g->hooks[i].name, (long)now, (long)stock[i]);
+    log_note("%s holds %lx, expected %lx", g->hooks[i].name, (long)now, (long)stock[i]);
     return "a place in the game is not as expected: another mod may use it";
   }
   return 0;

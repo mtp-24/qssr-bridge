@@ -100,6 +100,8 @@
     <a id="works" target="_blank" rel="noopener noreferrer">It works</a>
     <a id="wrong" target="_blank" rel="noopener noreferrer">Something is wrong</a>
   </div>
+  <p id="long-report" hidden>This report is too long for a GitHub link. Use Copy below and paste the full report
+    into the GitHub issue before submitting. Check it for private information first.</p>
   <details id="shown" open>
     <summary>See the report</summary>
     <textarea id="report" readonly spellcheck="false" aria-label="The report"></textarea>
@@ -241,6 +243,7 @@ function look(data) {
 function report(data) {
   const f = data.firmware, l = data.live, out = [`QSSR Bridge ${data.version}, firmware ${f.version} (${f.state})`];
   if (f.result) out.push(`Result: ${f.result}`);
+  if (!l && data.seen) out.push(`Last game: ${data.seen.name} ${data.seen.title}`);
   if (l) {
     const g = data.games.find(g => g.title === l.title);
     out.push(`${g ? g.name : ""} ${l.runs}: ${l.what}, ${l.rate < 0 ? "no" : l.rate} fps, drawn at ${l.lines || "?"}p, ` +
@@ -250,29 +253,41 @@ function report(data) {
   const messages = data.messages.filter(m => !m.includes("http"));
   if (messages.length) out.push("", "Last messages, newest first:", ...messages.map(m => "- " + m));
   if (data.look.length) out.push("", "The look at a new version of a game:", ...data.look);
+  if (data.notes && data.notes.length) out.push("", "The look at this game:", ...data.notes);
   if (f.report.length) out.push("", "The look at this firmware:", ...f.report);
   return out.join("\n");
 }
 function link(title, text) {
   const make = t => `${ISSUES}?title=${encodeURIComponent(title)}&body=${encodeURIComponent("```\n" + t +
     "\n```\n\nWhat I saw (how it looks and runs with QSSR on and off, other mods, a backport or not):\n")}`;
-  let t = text;
-  while (make(t).length > 4500 && t.length > 200) /* longer addresses are refused, first of all where one has to sign in */
-    t = t.slice(0, t.lastIndexOf("\n", t.length - 60)) + "\n(cut here: please paste the whole report)";
-  return make(t);
+  const full = make(text);
+  if (full.length <= 4500) return { url: full, complete: true };
+  return { url: make("Paste the full report here using Copy on the QSSR Bridge settings page."), complete: false };
 }
-let now = null; /* the last answer of the console */
+let now = null; /* the snapshot shown to the reader */
 function tell(data) {
-  now = data;
-  $("direct").hidden = $("privacy").hidden = !DSN; /* not before there is something to send */
-  const text = report(data), box = $("report");
-  if (text === box.value) return;
-  if (document.activeElement !== box) box.value = text; /* keeps what is being selected */
-  const what = `firmware ${data.firmware.version}` + (data.live ? `, ${data.live.runs}` : "");
+  const box = $("report");
+  if (now && document.activeElement === box) return; /* keep the selection and its matching links */
+  $("direct").hidden = $("privacy").hidden = !DSN;
+  const text = report(data);
+  if (now && text === box.value && now.seen?.title === data.seen?.title && now.live?.runs === data.live?.runs) return;
+  const what = `firmware ${data.firmware.version}` + (data.live ? `, ${data.live.runs}` : data.seen ? `, ${data.seen.title}` : "");
   const isNew = data.look.length && !data.live;
-  $("works").href = link(`Works: ${what}`, text);
-  $("github").href = link(isNew ? `${LOOKED}: ${looked(data.look)}` : `Report: ${what}`, text);
-  $("wrong").href = link(`Problem: ${what}`, text);
+  const links = {
+    works: `Works: ${what}`,
+    github: isNew ? `${LOOKED}: ${looked(data.look)}` : `Report: ${what}`,
+    wrong: `Problem: ${what}`
+  };
+  now = data;
+  if (text !== box.value) box.value = text;
+  let long = false;
+  for (const [id, title] of Object.entries(links)) {
+    const { url, complete } = link(title, text);
+    $(id).href = url;
+    if (!complete) long = true;
+  }
+  if (long && $("long-report").hidden) $("shown").open = true;
+  $("long-report").hidden = !long;
 }
 /* the other ways to report: when there is no DSN, or sending failed */
 function fallback(on) {
@@ -281,7 +296,7 @@ function fallback(on) {
 }
 async function send(result) {
   if (!now) return;
-  const f = now.firmware, game = result === LOOKED ? looked(now.look) : now.live ? now.live.runs : "none", to = new URL(DSN), note = $("note").value;
+  const f = now.firmware, game = result === LOOKED ? looked(now.look) : now.live ? now.live.runs : now.seen ? now.seen.title : "none", to = new URL(DSN), note = $("note").value;
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
   const time = new Date().toISOString(), says = (text, bad) => {
     $("sent").textContent = text;
@@ -340,11 +355,11 @@ $("copy").onclick = async () => {
 
 function draw(data) {
   firmware(data.firmware);
-  look(data);
   tell(data);
+  look(now);
   const live = data.live, playing = live ? live.title : "";
   const games = [...data.games].sort((a, b) => (b.title === playing) - (a.title === playing));
-  const now = playing + games.map(g => g.title);
+  const nextOrder = playing + games.map(g => g.title);
   for (const g of games) {
     if (!cards.has(g.title)) cards.set(g.title, card(g));
     const c = cards.get(g.title), runs = g.title === playing;
@@ -370,8 +385,8 @@ function draw(data) {
     else if (live.left > 0) facts.push(`${live.left} size changes left`);
     c.facts.textContent = facts.join(" · ");
   }
-  if (now !== order) {
-    order = now;
+  if (nextOrder !== order) {
+    order = nextOrder;
     $("games").replaceChildren(...games.map(g => cards.get(g.title).box));
     if (playing) $("games").firstChild.after(make("h3", "", "Other games"));
   }

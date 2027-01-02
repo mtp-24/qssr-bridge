@@ -30,7 +30,7 @@
 enum {
   VISITORS = 4,
   REQUEST = 2048,
-  ANSWER = 16384,
+  ANSWER = 49152, /* simultaneous game and firmware reports, logs and settings */
   PATIENCE = 5000,       /* for a visitor who does not go on, ms */
   TRY_AGAIN = 5000,      /* to open the port */
   ADDRESS_EVERY = 30000, /* the console's address is looked up */

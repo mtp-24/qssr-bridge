@@ -26,7 +26,7 @@ typedef struct {
                         what program_import() says is as good */
   uint32_t stock_off;  /* library == 0: it holds this place in the program */
   uint32_t agent_off;  /* our function (AT_... from the built agent) */
-  int may_answer_0;    /* a backport may have put a "return 0" here instead */
+  int may_answer_0;    /* a backport may have put its own function here instead */
 } qb_hook;
 #define QB_KERNEL "libkernel.sprx"
 

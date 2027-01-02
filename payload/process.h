@@ -10,6 +10,8 @@ enum { TITLE_LEN = 9 };
 /* The first running program with one of these title ids (ends with 0). *other: title of a game that
  * is not in the list, or "". Returns its process id, 0 = none, -1 = can't tell. */
 int process_find(const char *const *titles, char title[TITLE_LEN + 1], char other[TITLE_LEN + 1]);
+/* The process id of the running program with this title, 0 = none, -1 = can't tell. */
+int process_pid_of(const char *title);
 
 /* From now on "the game" is this one. */
 void process_choose(int pid, const char *title);
@@ -30,6 +32,7 @@ typedef struct {
   char system_folder[32]; /* the randomly named one its system libraries come from */
 } process_facts;
 int process_look(process_facts *f); /* 0 = done. Reads the loader's list and logs it. */
+int process_look_pid(int pid, process_facts *f); /* the same, quiet, for a game not chosen */
 uint64_t process_base(void);        /* 0 = not loaded yet */
 /* 1 = the program's own list says that this place holds the import `nid` */
 int process_import_is(uint32_t off, const char *nid);

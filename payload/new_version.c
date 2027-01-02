@@ -8,7 +8,7 @@
 
 enum { VERSION_LEN = 16, TABLE_LEN = 0x200, TRIES = 3 };
 
-static char report[4000];
+static char report[8000];
 static size_t report_len;
 static int is_cut;
 static uint32_t imports;
@@ -39,13 +39,17 @@ static void start_report(void) {
   report_len = 0;
   is_cut = 0;
 }
+static int visible;
+void new_version_begin(void) {
+  visible = 0; /* keep the cached search for a repeat launch, but hide it in another game */
+}
 const char *new_version_report(void) {
-  return report;
+  return visible ? report : "";
 }
 
 /* ---- is it one? ---- */
 
-int new_version_is(const qb_game *g, const char *title) {
+int new_version_is(const qb_game *g, const char *title, int failed_checks) {
   process_facts f;
   int same_imports = 0, same_version = 0;
   if (!g->marks || process_look(&f) || !f.imports)
@@ -59,7 +63,8 @@ int new_version_is(const qb_game *g, const char *title) {
     same_version |= !strncmp(version, qb_games[i]->version, strlen(qb_games[i]->version));
   }
   int is_numbered = version[0] >= '0' && version[0] <= '9';
-  return !same_imports || (is_numbered && !same_version) || strcmp(title, g->title) != 0;
+  return failed_checks || !same_imports || (is_numbered && !same_version) ||
+         strcmp(title, g->title) != 0;
 }
 
 /* ---- the look ---- */
@@ -114,6 +119,25 @@ static void add_places(const qb_marks *m, const qb_found *found) {
   }
 }
 
+/* Include bytes for sure places and for uncontested validation-site candidates. Keep the
+ * candidates labelled so a developer can verify the instructions before using them. */
+static void add_bytes(const qb_marks *m, const qb_found *found) {
+  uint64_t base = process_base();
+  for (int i = 0; i < m->nplaces; i++) {
+    uint8_t b[32];
+    const qb_found *f = &found[i];
+    int sure = search_is_sure(f);
+    int candidate = f->votes && !f->other && !strncmp(m->names[i], "CHECK_", 6);
+    size_t n = sure ? sizeof b : 8;
+    if ((!sure && !candidate) || process_read_code(base + f->at, b, n))
+      continue;
+    add("%s%s %x:", sure ? "" : "candidate ", m->names[i], f->at);
+    for (size_t k = 0; k < n; k++)
+      add(" %02x", b[k]);
+    add("\n");
+  }
+}
+
 static void say_report(void) {
   for (const char *l = report; *l;) {
     size_t n = strcspn(l, "\n");
@@ -139,16 +163,22 @@ int new_version_look(const qb_game *g, const char *title, int (*go_on)(void)) {
   snprintf(now, sizeof now, "%s %s %u", title, version, imports);
   if (strcmp(now, last.game)) {
     memset(&last, 0, sizeof last);
-    memcpy(last.game, now, sizeof now);
+    strcpy(last.game, now);
     start_report(); /* that one was of another game */
   }
+  visible = 1;
   if (last.is_done || last.tries >= TRIES)
     return last.is_new;
   tell("%s %s: QSSR stays off. We look at the game to help add this version: please keep it open",
        g->name, version);
   uint64_t base = process_base();
-  uint32_t len = process_code_len();
+  uint32_t len = base ? process_code_len() : 0;
   long unread = base && len ? search_code(g->marks, &r, base, len, found) : 0;
+  if (base && len && unread >= 0) {
+    long u = search_strings(g->marks, &r, &process_data, base, len, found);
+    if (u < 0 || u > unread)
+      unread = u;
+  }
   if (unread < 0 || !go_on()) {
     say("new version: the game was closed during the look");
     return last.is_new;
@@ -170,11 +200,18 @@ int new_version_look(const qb_game *g, const char *title, int (*go_on)(void)) {
   last.is_new = 1;
   add("%s %s, version %s, %u imports, compared with %s\n", g->name, title, version, imports,
       g->version);
-  add("sure of %d of %d places; %u KB of code, %ld unread%s\n", sure, g->marks->nplaces, len >> 10,
+  add("sure of %d of %d places; %u KB of code, %ld unread%s\n", sure, g->marks->nplaces,
+      len / 1024 + (len % 1024 != 0),
       unread, unread || !len ? ": not certain" : "");
   add("controller import: %x\n", pad->nid ? process_import_find(pad->nid) : 0);
+  for (int i = 0; i < g->nhooks - 1; i++) {
+    const qb_hook *h = &g->hooks[i];
+    if (h->nid)
+      add("import %s: %x\n", h->nid, process_import_find(h->nid));
+  }
   add_tables(g, found);
   add_places(g->marks, found);
+  add_bytes(g->marks, found);
   say_report();
   tell("done: %d of %d places found. Please send the report on the settings page, then we can add "
        "this version of %s",

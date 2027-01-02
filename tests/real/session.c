@@ -8,6 +8,7 @@
 #include "sh2_game.h"
 #include "stellar_game.h"
 #include "pragmata_game.h"
+#include "../../payload/agc.h"
 #include "../../payload/firmware.h"
 #include "../../payload/new_version.h"
 #include "../../payload/game.h"
@@ -183,18 +184,6 @@ static void pragmata_picture(void) {
   memcpy(&pad, program + g->hooks[g->nhooks - 1].off, 8);
   if (!loaded || ++n % 3)
     return;
-  /* it starts off: the player presses the button once, except where that is the test */
-  static uint32_t reads, pressed;
-  if (state()->pad_reads < reads)
-    pressed = 0; /* opened anew */
-  reads = state()->pad_reads;
-  if (!pressed && state()->step == QB_READY && session_stage == QB_STAGE_ALL) {
-    pressed = 1;
-    if (state()->want)
-      pg_fail("QSSR went on by itself");
-    ((qb_state *)state())->want =
-        !is("starts-off") && !is("stays-off") && !is("page-early") && !is("page-first");
-  }
   uint32_t step = PG_WORD(pg_asker, PG_ASKER_STEP), kind = PG_WORD(pg_used, PG_USED_KIND);
   for (int i = 0; i < 3; i++) /* as on the console */
     pad(1, data), pad_seen = *(uint32_t *)data;
@@ -666,6 +655,11 @@ int process_find(const char *const *titles, char title[TITLE_LEN + 1], char othe
     program[sdk_at() - 8] ^= 1;
   if (is("other-agc"))
     con.agc[con.agc_init - (uint64_t)con.agc + 0x56] ^= 1;
+  if (is("second-agc")) {
+    qb_agc_places p;
+    if (!agc_find(&process_code, (uint64_t)con.agc, con.agc_init, &p))
+      *(uint32_t *)(con.agc + p.second) = 10; /* a second AGC version, as an older game leaves it */
+  }
   if (is("used-spare"))
     program[g->spare_off + QB_SPARE_LEN - 1] = 1;
   strcpy(title, is_other_region ? g->other_titles[0] : g->title);
@@ -704,6 +698,14 @@ int process_look(process_facts *f) {
   if (is("changing-look") && n <= 5)
     f->imports += n == 5 ? 2000 : 1000;
   return is("no-look") || (is("changing-look") && (n == 1 || n == 3)) ? -1 : 0;
+}
+int process_look_pid(int pid, process_facts *f) {
+  (void)pid; /* the test has one game */
+  return process_look(f);
+}
+int process_pid_of(const char *title) {
+  const char *ours = is_other_region ? g->other_titles[0] : g->title;
+  return running && !strcmp(title, ours) ? 1234 : 0;
 }
 uint64_t process_base(void) {
   static int n;
@@ -1124,7 +1126,6 @@ static const struct {
   const char *name;
   sb_step steps[12];
 } pg_scenarios[] = {
-    {"starts-off", {{PG_NOTHING, IS_OFF}, {BUTTON, IS_ON}, {BUTTON, IS_OFF}, {BUTTON, IS_ON}}},
     {"options",
      {{PG_OTHER_QUALITY, IS_ON},
       {BUTTON, IS_OFF},
@@ -1179,7 +1180,7 @@ static void pg_check(int then) {
 static void pg_follow(const sb_step *steps, uint64_t t) {
   static int n;
   static uint64_t at;
-  if ((!at && !told(is("starts-off") ? "QSSR is off" : "QSSR ON")) || (at && t - at < 1000))
+  if ((!at && !told("QSSR ON")) || (at && t - at < 1000))
     return;
   buttons = 0;
   if (at && t - at < 40000)
@@ -1435,6 +1436,26 @@ void web_wait(int ms) {
 }
 const char *log_shown(int back) {
   return back ? 0 : last_told[0] ? last_told : 0;
+}
+enum { NOTES = 16, NOTE_TEXT = 192 };
+static char notes[NOTES][NOTE_TEXT];
+static unsigned nnotes;
+void log_note(const char *format, ...) {
+  char line[NOTE_TEXT];
+  va_list a;
+  va_start(a, format);
+  vsnprintf(line, sizeof line, format, a);
+  va_end(a);
+  say("%s", line);
+  memcpy(notes[nnotes++ % NOTES], line, strlen(line) + 1);
+}
+const char *log_note_line(int back) {
+  return back >= 0 && back < NOTES && (unsigned)back < nnotes
+             ? notes[(nnotes - 1 - (unsigned)back) % NOTES]
+             : 0;
+}
+void log_note_reset(void) {
+  nnotes = 0;
 }
 
 /* The size button: each of the game's sizes in turn and round again, then the second one, which the
@@ -1935,6 +1956,9 @@ int main(int argc, char **argv) {
     snprintf(path, sizeof path, "./games/%s/" COPY_NAME, g->title);
     check(!access(path, R_OK), "the library's copy was made");
     printf("     %d writes, %u frames\n", writes, state()->frames);
+  } else if (is("second-agc")) {
+    check(left_with == 0 && !marker && hooks == g->nhooks, "a second AGC version is no obstacle");
+    check(state()->frames > 100 && !state()->refused, "QSSR makes frames all the same");
   } else if (is("new-firmware")) {
     check(waited_for_firmware == 1, "the firmware is looked at first, once");
     check(loaded && hooks == g->nhooks && state()->step == QB_READY, "then QSSR gets in");
@@ -2032,8 +2056,11 @@ int main(int argc, char **argv) {
     check(!prepared || told("open it again"), "the user is told to open it again");
     check(goes_on(), "the game goes on");
     int looked = new_version_report()[0] != 0;
-    check(looked == !!(is("new-version") || (is("other-imports") && g->marks)) &&
-              !!told("Please send the report") == looked,
+    /* A changed hook or code check also requests a report, even at the usual import count.
+     * GTA's other-version fixture instead fails before the hook checks, at its pool budget. */
+    int failed_check = is("other-code") || is("other-mod") || (is("other-version") && !is_gta);
+    int expect_report = g->marks && (is("new-version") || is("other-imports") || failed_check);
+    check(looked == expect_report && !!told("Please send the report") == looked,
           looked ? "a new version was looked at" : "no look: it is not a new version");
     printf("     %s\n", last_told);
   }

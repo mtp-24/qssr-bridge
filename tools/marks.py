@@ -3,6 +3,7 @@
 
 usage: marks.py <readable program> <build_X.h> <PREFIX> <out.h>    make them
        marks.py --check <readable program> <build_X.h> <PREFIX> <marks.h>   look for them
+       marks.py --combine <out.h> <base.h> <other.h> [more.h...]   merge several versions
 
 A mark is a short stretch of code near a use of an address. Kept of it: its length, which bytes
 count (not those that change whenever the program is linked anew), four bytes to look for, and a
@@ -13,7 +14,7 @@ Those ending in _VERSION, _IMPORTS or _SPARE, and import slots, are found in oth
 
 Needs LLVM's llvm-objdump and llvm-objcopy (LLVM=folder). SPDX-License-Identifier: GPL-3.0-or-later"""
 import os, re, struct, subprocess, sys, tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 LLVM = os.environ.get("LLVM", "/opt/homebrew/opt/llvm/bin/")
 MOST = 6          # marks for each address
@@ -52,7 +53,26 @@ def wanted(header, prefix, end=1 << 32):
     for name, body in re.findall(r"#define %s_(\w+_AT)\s+\{([^}]*)\}" % prefix, text):
         for i, v in enumerate(re.findall(r"0x[0-9a-f]+", body)):
             out["%s_%d" % (name, i)] = int(v, 16)
+    checks = re.search(r"^#define %s_CHECKS[ \t]+(.+)$" % prefix, text, re.M)
+    if checks:
+        defines = dict(re.findall(r"^#define (\w+)[ \t]+(0x[0-9a-f]+)u?\b", text, re.M))
+        for i, expr in enumerate(re.findall(r"\{\s*([^{}]+?),\s*\{", checks[1])):
+            match = re.fullmatch(r"(\w+)(?:\s*([+-])\s*(0x[0-9a-f]+|\d+))?", expr)
+            if not match:
+                continue
+            word, sign, delta = match.groups()
+            value = int(defines.get(word, word).rstrip("u"), 16) if word in defines or word.startswith("0x") else 0
+            if delta:
+                value += int(delta, 0) * (-1 if sign == "-" else 1)
+            if 0x1000 <= value < end:
+                out["CHECK_%d" % i] = value
     return out
+
+
+def name_strings(header, prefix):
+    """{name: the console-variable text} for places whose build line names one (`/* r.... */`)."""
+    text = open(header).read().replace("\\\n", " ")
+    return dict(re.findall(r"#define %s_(\w+)\s+0x[0-9a-f]+u\s*/\*\s*(r\.[A-Za-z0-9_.-]+)" % prefix, text))
 
 
 def uses(code, targets):
@@ -66,6 +86,56 @@ def uses(code, targets):
             if t + after in want:
                 out[t + after].append((p, after))
     return out
+
+
+def references_to(code, address):
+    """The same shape as one entry of uses(): the places (and bytes after) that reach `address`."""
+    out = []
+    for m in re.finditer(rb"(?=[\xe8\xe9\x05\x0d\x15\x1d\x25\x2d\x35\x3d]...[\x00-\x0f\xf0-\xff])",
+                         code, re.S):
+        p = m.start() + 1
+        t = p + 4 + int.from_bytes(code[p:p + 4], "little", signed=True)
+        for after in (0,) if code[p - 1] >= 0xE8 else (0, 1, 2, 4):
+            if t + after == address:
+                out.append((p, after))
+    return out
+
+
+def bases(code):
+    """{address: how many places reach it}, every RIP-relative target. For a wanted address that no
+    code reaches directly: it may sit a fixed offset past a base that code does reach."""
+    out = Counter()
+    for m in re.finditer(rb"(?=[\xe8\xe9\x05\x0d\x15\x1d\x25\x2d\x35\x3d]...[\x00-\x0f\xf0-\xff])",
+                         code, re.S):
+        p = m.start() + 1
+        t = p + 4 + int.from_bytes(code[p:p + 4], "little", signed=True)
+        out[t] += 1
+    return out
+
+
+def _findall(code, needle):
+    return [m.start() for m in re.finditer(re.escape(needle), code)]
+
+
+def _rip(code, p):
+    """the target of the RIP-relative 4-byte number whose bytes begin at `p`"""
+    return p + 4 + int.from_bytes(code[p:p + 4], "little", signed=True)
+
+
+def string_targets(code, mem, b):
+    """The stores following references to the setting name, using the same window as search.c."""
+    found = set()
+    for m in _findall(code, b"\x48\x8d\x35"):  # lea rsi, [rip+disp]
+        if m + 7 > len(code):
+            continue
+        at = _rip(code, m + 3)
+        if at < 0 or mem[at:at + len(b)] != b:
+            continue
+        end = min(len(code), m + 7 + 0x47)
+        mov = code.find(b"\x48\x89\x05", m + 7, end)
+        if mov >= 0 and mov + 7 <= end:
+            found.add(_rip(code, mov + 3))
+    return found
 
 
 def instructions(code, a, b):
@@ -178,15 +248,20 @@ def make(program, header, prefix, out):
     code = bytes(mem[:end])
     names = wanted(header, prefix, len(mem))
     used = uses(code, names.values())
+    reached = bases(code)
     rows, poor = [], []
     for index, (name, target) in enumerate(names.items()):
-        got = []  # (mark, start, place of the address or number, what follows it)
+        got = []  # (mark, start, place of the address or number, what follows it, fixed offset)
 
-        def take(m, start, place, after):
+        def take(m, start, place, after, extra=0):
             if all(start + m[2] <= g[1] or g[1] + g[0][2] <= start for g in got):
-                got.append((m, start, place, after))
+                got.append((m, start, place, after, extra))
 
         if target < end:
+            if name in {"ASKS_PRO", "ASKS_MODULE"} and code[target - 5] == 0xe8:
+                near = around_number(code, target - 4, 0)
+                if near and near[1] <= target < near[1] + near[0][2]:
+                    take(*near, target, None)
             for m, start in along(code, target, "_AT_" not in name)[:3]:
                 take(m, start, target, None)
         sites = used.get(target, [])
@@ -198,9 +273,27 @@ def make(program, header, prefix, out):
             near = around_number(code, place, after)
             if near:
                 take(*near, place, after)
+        if len(got) < 2:  # no code reaches it: a fixed offset past a base that is reached
+            for d in range(1, 0x40):
+                if reached[target - d] < 2:
+                    continue
+                for place, after in references_to(code, target - d)[:MOST]:
+                    near = around_number(code, place, after)
+                    if near:
+                        take(*near, place, after, d)
+                break
         if len(got) < 2:
             poor.append("%s: %d" % (name, len(got)))
         rows += [(index, *g) for g in got]
+    anchors = []
+    for name, s in name_strings(header, prefix).items():
+        if name not in names:
+            continue
+        b = s.encode("utf-16-le") + b"\x00\x00"  # null-terminated: not a longer string's start
+        if len(b) > 128:  # find_strings keeps the text in a 128-byte buffer
+            continue
+        if string_targets(code, mem, b) == {names[name]}:
+            anchors.append((list(names).index(name), b))
     with open(out, "w") as f:
         p = prefix.lower()
         f.write("/* Made by tools/marks.py from %s: what to look for in other versions.\n"
@@ -211,14 +304,25 @@ def make(program, header, prefix, out):
         f.write("};\nstatic const uint32_t %s_known[] = {\n" % p)
         f.writelines("    0x%x,\n" % v for v in names.values())
         f.write("};\n/* see qb_mark */\nstatic const qb_mark %s_marks[] = {\n" % p)
-        for i, (key, at, n, mask, h), start, place, after in rows:
-            f.write("    {%d, 0x%08x, %d, %d, %d, %d, 0x%x, 0x%x},\n" % (
+        for i, (key, at, n, mask, h), start, place, after, extra in rows:
+            f.write("    {%d, 0x%08x, %d, %d, %d, %d, %d, 0x%x, 0x%x},\n" % (
                 i, struct.unpack("<I", key)[0], at, n, place - start, -1 if after is None else after,
-                mask, h))
+                extra, mask, h))
         f.write("};\n_Static_assert(%d <= QB_MAX_PLACES && %d <= QB_MAX_MARKS, \"too many\");\n"
                 % (len(names), len(rows)))
-        f.write("static const qb_marks %s_to_find = {%s_names, %s_known, %d, %s_marks, %d};\n"
-                % (p, p, p, len(names), p, len(rows)))
+        if anchors:
+            for k, (_, b) in enumerate(anchors):
+                f.write("static const uint8_t %s_str_%d[] = {\n" % (p, k))
+                for i in range(0, len(b), 12):
+                    f.write("    %s,\n" % ", ".join("0x%02x" % x for x in b[i:i + 12]))
+                f.write("};\n")
+            f.write("static const qb_string_mark %s_strings[] = {\n" % p)
+            for k, (idx, b) in enumerate(anchors):
+                f.write("    {%d, %d, %s_str_%d},\n" % (idx, len(b), p, k))
+            f.write("};\n")
+        f.write("static const qb_marks %s_to_find = {%s_names, %s_known, %d, %s_marks, %d, %s, %d};\n"
+                % (p, p, p, len(names), p, len(rows),
+                   p + "_strings" if anchors else "0", len(anchors)))
     print("%d addresses, %d marks%s" % (len(names), len(rows),
                                         "; fewer than two for " + ", ".join(poor) if poor else ""))
 
@@ -226,20 +330,33 @@ def make(program, header, prefix, out):
 def read_marks(path):
     text = open(path).read()
     names = re.findall(r'^    "(\w+)",$', text, re.M)
-    rows = [[int(x, 0) for x in l.split(", ")] for l in re.findall(r"^    \{(.*)\},$", text, re.M)]
-    return names, rows
+    known = [int(x, 0) for x in re.findall(r"0x[0-9a-f]+", re.search(r"_known\[\] = \{([^}]*)\}", text).group(1))]
+    rows = [[int(x, 0) for x in l.split(", ")] for l in re.findall(r"^    \{(\d+, 0x[0-9a-f]{8}, .*)\},$", text, re.M)]
+    for row in rows:
+        if len(row) == 8:
+            row.insert(6, 0)  # older marks did not have a fixed offset
+    strs = {int(k): bytes(int(x, 0) for x in re.findall(r"0x[0-9a-f]{2}", v))
+            for k, v in re.findall(r"_str_(\d+)\[\] = \{([^}]*)\}", text)}
+    smarks = [(int(of), strs[int(k)]) for of, k in re.findall(r"^    \{(\d+), \d+, \w+_str_(\d+)\},$", text, re.M)]
+    return names, known, rows, smarks
 
 
 def find(code, rows):
     """{index: {address: [marks that say so, and how many of them are not at a distance]}}"""
     out = defaultdict(lambda: defaultdict(lambda: [0, 0]))
-    for i, key, at, n, off, after, mask, h in rows:
+    spans = defaultdict(list)
+    for i, key, at, n, off, after, extra, mask, h in rows:
         p = places(code, (struct.pack("<I", key), at, n, mask, h))
         if len(p) != 1:
             continue
         a = p[0] + off
         if after >= 0:
             a += 4 + after + int.from_bytes(code[a:a + 4], "little", signed=True)
+        a += extra
+        prior = spans[i, a]
+        if any(p[0] < end and start < p[0] + n for start, end in prior):
+            continue
+        prior.append((p[0], p[0] + n))
         out[i][a][0] += 1
         out[i][a][1] += after >= 0 or 0 <= off < n
     return out
@@ -247,12 +364,28 @@ def find(code, rows):
 
 def check(program, header, prefix, marks):
     mem, end = load(program)
-    names, rows = read_marks(marks)
-    truth, found = wanted(header, prefix, len(mem)), find(bytes(mem[:end]), rows)
+    code = bytes(mem[:end])
+    names, _, rows, smarks = read_marks(marks)
+    truth, found = wanted(header, prefix, len(mem)), find(code, rows)
+    anchors = defaultdict(set)
+    for of, b in smarks:
+        anchors[of].update(string_targets(code, mem, b))
+    for of, candidates in anchors.items():
+        if not candidates:
+            continue
+        matched = found[of]
+        if len(candidates) == 1:
+            at, = candidates
+            matched[at][0] += 2
+            matched[at][1] += 1
+        else:
+            for at in sorted(candidates):
+                matched[at][0] += 1
+                matched[at][1] += 1
     count = defaultdict(int)
-    for i, key, at, n, off, after, mask, h in rows:  # does each number lead where it is said to?
-        p = places(bytes(mem[:end]), (struct.pack("<I", key), at, n, mask, h))
-        if after >= 0 and len(p) == 1 and not around_number(bytes(mem[:end]), p[0] + off, after):
+    for i, key, at, n, off, after, extra, mask, h in rows:  # does each number lead where it is said to?
+        p = places(code, (struct.pack("<I", key), at, n, mask, h))
+        if after >= 0 and len(p) == 1 and not around_number(code, p[0] + off, after):
             count["WRONG, sure"] += 1
             print("%s: a mark leads to a neighbour" % names[i])
     for i, name in enumerate(names):
@@ -268,9 +401,57 @@ def check(program, header, prefix, marks):
     return count["WRONG, sure"]
 
 
+def combine(out, base, *others):
+    """Merge the marks of several versions of one game into `out`. The first (`base`) names the
+    places and gives the addresses; every version's marks are searched together, so their union
+    covers more places, and agreement between marks of different versions is stronger."""
+    names, known, rows, smarks = read_marks(base)
+    for o in others:
+        onames, _, orows, osmarks = read_marks(o)
+        if onames != names:
+            sys.exit("the marks name different places: %s" % o)
+        rows += orows
+        smarks += osmarks
+    rows = list(dict.fromkeys(map(tuple, rows)))
+    smarks = list(dict.fromkeys(smarks))
+    p = re.search(r"char \*const (\w+)_names\[\]", open(base).read()).group(1)
+    with open(out, "w") as f:
+        f.write("/* Combined marks of several versions of one game, by tools/marks.py --combine.\n"
+                " * Do not edit. SPDX-License-Identifier: GPL-3.0-or-later */\n#pragma once\n"
+                '#include "../../payload/search.h"\n\n')
+        f.write("static const char *const %s_names[] = {\n" % p)
+        f.writelines('    "%s",\n' % n for n in names)
+        f.write("};\nstatic const uint32_t %s_known[] = {\n" % p)
+        f.writelines("    0x%x,\n" % v for v in known)
+        f.write("};\n/* see qb_mark */\nstatic const qb_mark %s_marks[] = {\n" % p)
+        for of, key, key_at, n, at, after, extra, mask, h in rows:
+            f.write("    {%d, 0x%08x, %d, %d, %d, %d, %d, 0x%x, 0x%x},\n" %
+                    (of, key, key_at, n, at, after, extra, mask, h))
+        f.write("};\n_Static_assert(%d <= QB_MAX_PLACES && %d <= QB_MAX_MARKS, \"too many\");\n"
+                % (len(names), len(rows)))
+        if smarks:
+            for k, (_, b) in enumerate(smarks):
+                f.write("static const uint8_t %s_str_%d[] = {\n" % (p, k))
+                for i in range(0, len(b), 12):
+                    f.write("    %s,\n" % ", ".join("0x%02x" % x for x in b[i:i + 12]))
+                f.write("};\n")
+            f.write("static const qb_string_mark %s_strings[] = {\n" % p)
+            for k, (of, b) in enumerate(smarks):
+                f.write("    {%d, %d, %s_str_%d},\n" % (of, len(b), p, k))
+            f.write("};\n")
+        f.write("static const qb_marks %s_to_find = {%s_names, %s_known, %d, %s_marks, %d, %s, %d};\n"
+                % (p, p, p, len(names), p, len(rows),
+                   p + "_strings" if smarks else "0", len(smarks)))
+    print("%d places, %d marks%s" % (len(names), len(rows),
+                                      ", %d names" % len(smarks) if smarks else ""))
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 6 and sys.argv[1] == "--check":
         sys.exit(1 if check(*sys.argv[2:]) else 0)
+    if len(sys.argv) >= 5 and sys.argv[1] == "--combine":
+        combine(sys.argv[2], sys.argv[3], *sys.argv[4:])
+        sys.exit(0)
     if len(sys.argv) != 5:
         sys.exit(__doc__)
     make(*sys.argv[1:])

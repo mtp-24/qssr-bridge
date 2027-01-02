@@ -11,7 +11,7 @@ enum {
   IMPORT_ODD,        /* something else */
   IMPORT_LINKED,     /* `function` */
   IMPORT_NOT_LINKED, /* the program's own "link me at the first call" stub: nobody has called it */
-  IMPORT_ANSWERS_0,  /* a "return 0" that a backport put there, for a hook that allows it */
+  IMPORT_BACKPORT,   /* a function a backport put there, for a hook that allows it */
 };
 /* *stock: what the slot should hold without us. function: 0 = the library is not there */
 int program_import(const qb_place *p, const qb_hook *h, uint64_t function, uint64_t *stock);

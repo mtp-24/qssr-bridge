@@ -240,17 +240,30 @@ static void describe(const firmware_reader *r, uint64_t base, uint64_t init) {
     int places = 0;
     got = read_some(r, base + jumps[j], c, sizeof c);
     r->say("function at 0x%x, 0x%x bytes read", jumps[j], (unsigned)got);
-    for (size_t i = 0; i + 13 <= got && places < MOST_PLACES; i++) {
-      int compares = c[i] == 0x80 && c[i + 1] == 0x3d, len = compares ? 7 : 6;
-      const char *what = compares                           ? "compares a byte at"
-                         : c[i] == 0x8b && c[i + 1] == 0x05 ? "loads eax from"
-                         : c[i] == 0x8b && c[i + 1] == 0x0d ? "loads ecx from"
-                                                            : 0;
-      uint32_t to = jumps[j] + (uint32_t)i + (uint32_t)len + distance(c + i + 2);
-      if (!what || to >= LIBRARY_MAX)
+    for (size_t i = 0; i + 7 <= got && places < MOST_PLACES; i++) {
+      /* every instruction that reaches a place by [rip + a 32-bit number]; the bytes say which
+       * kind, for a start-up that agc_find() does not know yet */
+      int len = 0, disp = 0;
+      const char *what = 0;
+      if (c[i] == 0x8b && (c[i + 1] & 0xc7) == 0x05)
+        len = 6, disp = 2, what = "loads a dword from";
+      else if (c[i] == 0x48 && c[i + 1] == 0x8b && (c[i + 2] & 0xc7) == 0x05)
+        len = 7, disp = 3, what = "loads a qword from";
+      else if (c[i] == 0x48 && c[i + 1] == 0x8d && (c[i + 2] & 0xc7) == 0x05)
+        len = 7, disp = 3, what = "takes the address of";
+      else if (c[i] == 0x80 && c[i + 1] == 0x3d)
+        len = 7, disp = 2, what = "compares a byte at";
+      else if (c[i] == 0x83 && c[i + 1] == 0x3d)
+        len = 7, disp = 2, what = "compares a dword at";
+      else if (c[i] == 0x39 && c[i + 1] == 0x3d)
+        len = 6, disp = 2, what = "compares at";
+      if (!what)
+        continue;
+      uint32_t to = jumps[j] + (uint32_t)i + (uint32_t)len + distance(c + i + disp);
+      if (to >= LIBRARY_MAX)
         continue;
       places++;
-      r->say("  +0x%x %s 0x%x", (unsigned)i, what, to);
+      r->say("  +0x%x %s 0x%x [%02x %02x %02x]", (unsigned)i, what, to, c[i], c[i + 1], c[i + 2]);
     }
   }
 }

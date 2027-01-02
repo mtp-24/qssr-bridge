@@ -11,7 +11,8 @@ the game has only that to go by.
 
 ## A new game, version or region
 Follow [docs/ADD-A-GAME.md](docs/ADD-A-GAME.md). Work without a console is welcome: say clearly that it has not run on one, and the
-README will say "untested". The pull request asks for:
+README will say "untested". If a game has marks, its report may provide the addresses needed for a further version.
+See "Help with a new version of a game" there. The pull request asks for:
 - game, version and title id
 - where each address comes from: a note beside it in `build_<version>.h`, such as "import slot, tools/imports.py" or "read
   in the function that ..."; and whether it was seen on a console

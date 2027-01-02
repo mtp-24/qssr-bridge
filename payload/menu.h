@@ -17,6 +17,10 @@ typedef struct {
  * valid until the next call. */
 void menu_game(const menu_live *live, int (*change)(qb_settings));
 
+/* The game that was chosen, even before QSSR gets in or after it is refused: its name and the
+ * running title id. Pointers must stay valid until the next call. */
+void menu_seen(const char *name, const char *title);
+
 /* The page's data as JSON. Answers its length, or 0 if there is no room. */
 size_t menu_json(char *to, size_t room);
 

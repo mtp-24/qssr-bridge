@@ -96,8 +96,8 @@ One spot, standing still, the PS5's own picture count, on, off and on again:
 So here QSSR costs about 1 ms more than it saves. The likely reason: the effects after it run in 4K,
 as on the Pro. The display mode in use was not noted, and no heavy scene was measured.
 
-The two pictures were judged about the same, and hair better without QSSR. So QSSR **starts off** in
-this game (`starts_off`), and the button switches it on. 
+The two pictures were judged about the same, and hair better without QSSR. QSSR **starts on** in
+this game now, and the button switches it off; an earlier build had it start off for this reason.
 
 **In the Resolution mode** it is another matter: 64 pictures a second with QSSR and 66 without (15.6 and
 15.1 ms), one spot, one stretch of each. Judged with QSSR: no jagged edges and steadier wires. So there
@@ -111,3 +111,15 @@ visible difference, and the picture stayed softer than stock.
 On a console, 31 December 2026, standing still in one place, the frame limit opened by a separate payload: 57 pictures a second
 from 1080p, 66 from 864p and 72 from 720p; 71 to 72 with QSSR off, by the game's own upscaler. No frame refused. The player found
 the picture right at all three sizes.
+
+### The 1.200.00 backport on firmware 4.03 (2 January 2027)
+
+The same version as a backport for firmware 4.03 runs QSSR. Its `fakelib` brings `libSceAgc` build `82a0a6fcd0701581`
+(SDK 9.04, the same SDK words `09040001 04000031` as the eboot) and its own `sceKernelIsTrinityMode`. QSSR went on at the first
+try and drew at 864p, none refused, sharpness up to 100 % by the button. Two things were needed in the payload for this:
+a backport's own function in place of `sceKernelIsTrinityMode` is accepted (`payload/program.c`), and `libSceAgc`'s `second`
+field is not required to be 0 (`agent/qssr.c`, see HOW-IT-WORKS.md).
+
+A follow-up test with the v0.4.0 candidate loaded an existing save and confirmed camera controls.
+The bridge reported 88–89 fps at 864p with zero frames refused in that scene. L3 + D-pad Left
+switched QSSR off and back on. An earlier saved choice of off still took precedence over the new default.

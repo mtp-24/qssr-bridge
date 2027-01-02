@@ -34,15 +34,24 @@ The build and the list of games pick the folder up by themselves. Start from the
 into `game.h`, as in `games/silent_hill_2`. The payload picks the version by its number of imports. If the code itself has
 to differ, let a define in the build header say so.
 
-**Help with a new version of a game**: `tools/marks.py` makes "marks" from the version you have, short stretches of code around
-each use of an address, kept as hashes. On a version that nobody has added, the payload looks for them (`payload/search.c`),
-only by reading, and puts the addresses in its report. So somebody who has that version can send them without a copy of the program changing hands.
+**Help with a new version of a game**: `tools/marks.py` makes "marks" from the version you have, so that a player can
+report a new version without sharing a copy of the program. There are two kinds:
+- **Code marks**: short stretches of code around each use of an address, kept as hashes (nothing of the game's code can be read
+  back from them). The payload looks for them (`payload/search.c`), only by reading, and puts the addresses in its report.
+- **String marks** (`qb_string_mark`): for a setting whose object is made only when the program runs, so no code reaches it in
+  the still file. Its registration stores the object a little after loading the setting's name (Unreal's `r.*`). The mark carries
+  the name text, not code, and `search_strings` follows `lea rsi,[rip+name]` to the `mov [rip+addr],rax` right after it. A name
+  tells settings apart where their code is identical, and its bytes are not game code, so carrying them leaks nothing.
 ```
 python3 tools/marks.py eboot.bin games/<name>/build_<version>.h <PREFIX> games/<name>/marks_<version>.h
 ```
-Set `.marks` in `game.c`. Make them again whenever the build header changes. For now only GTA 6 has them. In the report `EXECUTE 62eae60 2`
-means that two marks agree, `2:1` that one says something else, `~2` that both only stand at a distance in the same function, `-` that nothing fits. It is a start, not a proof: the
-layout of the game's objects may have changed too. QSSR never goes in by these addresses alone.
+Set `.marks` in `game.c`, and make them again whenever the build header changes.
+
+Compare the reported import slots, addresses and validation samples with the existing build header.
+In `EXECUTE 62eae60 2`, two marks agree. A score of `2:1` indicates a conflicting match, `~2` indicates
+indirect evidence and `-` indicates a missing match. Treat any line marked `candidate` as unverified.
+A report can support a draft profile when the layout is unchanged. It cannot prove object layouts,
+starter space or startup timing. Verify those separately before enabling a build.
 
 **Another region** has another title id, and the payload knows a game only by that. Never just change the id: first run step
 1 on that region's program. If the number of imports, the slots and the code at your addresses are the same, add
@@ -61,7 +70,7 @@ it from the function's name, and public lists of these ids ("NIDs") exist. Impor
 
 You do not need the game's SDK words, the addresses of its graphics library, or a second description for a backport of the
 same version: the payload finds those out itself. An import may be linked, not linked yet, or, with `may_answer_0`,
-replaced by a backport's "return 0".
+answered by a backport's own function instead.
 
 ## 2. Read the game (no console)
 - Where it calls PSSR, and its own upscaler, with colour, depth, motion, output and this frame's shift. Its Pro path shows the

@@ -25,6 +25,15 @@ static void check(int good, const char *what) {
 void say(const char *f, ...) {
   (void)f;
 }
+void log_note(const char *f, ...) {
+  (void)f;
+}
+const char *log_note_line(int back) {
+  (void)back;
+  return 0;
+}
+void log_note_reset(void) {
+}
 
 /* ---- memory ---- */
 
@@ -114,9 +123,13 @@ static void program(void) {
   to++, memcpy(p + 0x802, &to, 4);
   check(program_import(&place, &h, 0, &stock) == IMPORT_ODD, "a stub of another import");
   v = base + 0x900, memcpy(p + 0x1000, &v, 8), memcpy(p + 0x900, "\x31\xc0\xc3", 3);
-  check(program_import(&place, &pro, 5, &stock) == IMPORT_ANSWERS_0 && stock == v,
+  check(program_import(&place, &pro, 5, &stock) == IMPORT_BACKPORT && stock == v,
         "a backport's \"return 0\"");
   check(program_import(&place, &h, 5, &stock) == IMPORT_ODD, "is refused where it is not expected");
+  memcpy(p + 0x900, "\x55\x48\x89\xe5", 4); /* not a "return 0" any more */
+  check(program_import(&place, &pro, 5, &stock) == IMPORT_BACKPORT && stock == v,
+        "a backport's own function is taken where it is allowed");
+  check(program_import(&place, &h, 5, &stock) == IMPORT_ODD, "and refused where it is not");
 
   uint32_t sdk[2];
   check(program_sdk(&place, 0x1000, sdk) != 0, "no SDK words, none invented");

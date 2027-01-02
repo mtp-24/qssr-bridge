@@ -28,8 +28,12 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: The whole log
-      description: /data/qssr-bridge/log.txt
+      label: Full settings page report or log
+      description: |
+        Keep the game open until the check finishes. Open See the report on the settings page and use Copy.
+        Paste the entire report, including game and firmware details, import counts, checks and any uncertain results.
+        If the page is unavailable, paste the relevant run from /data/qssr-bridge/log.txt instead.
+        Remove private information such as network addresses. Do not upload game files or libraries.
       render: text
     validations:
       required: true

@@ -5,6 +5,11 @@
 #include "../../payload/pssr1.h"
 #include "agent.h"
 
+/* a version's game_<version>.c may define this to its marks before including this file */
+#ifndef SH2_MARKS
+#define SH2_MARKS 0
+#endif
+
 static const qb_hook hooks[] = {
 #if SH2_PSSR_KIND == 1100
     PSSR1_HOOKS_1100(SH2_SLOT_PSSR),
@@ -42,6 +47,7 @@ const qb_game QB_GAME = {
     .state_len = sizeof(sh2_state),
     .hooks = hooks,
     .nhooks = HOOKS,
+    .marks = SH2_MARKS,
     .setup_off = 0,
     .fill_state = fill_state,
     .early = 0,

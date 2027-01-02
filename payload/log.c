@@ -19,6 +19,9 @@ static int file = -1;
 enum { KEPT = 8, TEXT = 256 };
 static char kept[KEPT][TEXT];
 static unsigned nkept;
+enum { NOTES = 16, NOTE_TEXT = 192 };
+static char notes[NOTES][NOTE_TEXT];
+static unsigned nnotes;
 
 int log_open(void) {
   mkdir(QB_FOLDER, 0777);
@@ -69,6 +72,24 @@ const char *log_shown(int back) {
   return back >= 0 && back < KEPT && (unsigned)back < nkept
              ? kept[(nkept - 1 - (unsigned)back) % KEPT]
              : 0;
+}
+
+void log_note(const char *format, ...) {
+  char line[NOTE_TEXT];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(line, sizeof line, format, args);
+  va_end(args);
+  say("%s", line);
+  memcpy(notes[nnotes++ % NOTES], line, strlen(line) + 1);
+}
+const char *log_note_line(int back) {
+  return back >= 0 && back < NOTES && (unsigned)back < nnotes
+             ? notes[(nnotes - 1 - (unsigned)back) % NOTES]
+             : 0;
+}
+void log_note_reset(void) {
+  nnotes = 0;
 }
 
 void sleep_ms(int ms) {

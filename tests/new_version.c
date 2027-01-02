@@ -12,7 +12,7 @@ enum { BASE = 0x400000, LEN = 0x30000, TABLE = 0x1000, PLACES = 3 };
 static uint8_t code[LEN];
 static uint8_t data[0x2000];
 static uint32_t shift, imports, len, bad;
-static int is_unread, looks, stop_after;
+static int missing_base, is_unread, looks, stop_after;
 static const char *version;
 static char told[512];
 
@@ -36,7 +36,7 @@ int process_describe(char *to, size_t room) {
   return 0;
 }
 uint64_t process_base(void) {
-  return BASE;
+  return missing_base ? 0 : BASE;
 }
 uint32_t process_code_len(void) {
   looks++;
@@ -48,7 +48,13 @@ uint32_t process_import_find(const char *nid) {
 int process_read_code(uint64_t at, void *to, size_t n) {
   if (is_unread)
     return -1;
-  memcpy(to, code + (at - BASE), n);
+  uint32_t off = (uint32_t)(at - BASE);
+  if (off < LEN)
+    memcpy(to, code + off, n);
+  else if (off >= 0x100000) /* the data, as the marks' places may be there */
+    memcpy(to, data + (off - 0x100000), n);
+  else
+    return -1;
   return 0;
 }
 static int data_read(uint64_t at, void *to, size_t n) {
@@ -71,7 +77,7 @@ static int go_on(void) {
 static const char *const names[PLACES] = {"RUN", "TABLE", "OTHER"};
 static const uint32_t known[PLACES] = {0x5000, 0x100000, 0x9000};
 static qb_mark marks[6];
-static const qb_marks to_find = {names, known, PLACES, marks, 6};
+static const qb_marks to_find = {names, known, PLACES, marks, 6, 0, 0};
 static const qb_hook hooks[] = {{.name = "run", .off = 0x100000 + 0x68, .stock_off = 0x5000},
                                 {.name = "pad", .off = 1, .nid = "pad", .library = "x"}};
 static const qb_game game = {.name = "Game",
@@ -126,7 +132,7 @@ static void build(uint32_t by) {
 static int look(const char *title) {
   told[0] = 0;
   looks = 0;
-  return new_version_is(&game, title) ? new_version_look(&game, title, go_on) : -1;
+  return new_version_is(&game, title, 0) ? new_version_look(&game, title, go_on) : -1;
 }
 
 static void look_at_games(void) {
@@ -138,7 +144,7 @@ static void look_at_games(void) {
   imports = 720, version = "01.004.000";
   check(look("PPSA1") == -1, "nor another one we know");
   imports = 5, version = "01.000.000";
-  check(!new_version_is(&without, "PPSA9"), "nor a game without marks");
+  check(!new_version_is(&without, "PPSA9", 0), "nor a game without marks");
   imports = 700;
   check(look("PPSA1") == 0 && looks == 1 && !*new_version_report() && strstr(told, "another mod"),
         "the same program under another number: no report");
@@ -159,6 +165,15 @@ static void look_at_games(void) {
             strstr(r, "RUN 5040 2, TABLE 100040 2, OTHER 9040 2\n"),
         "all is found where it is now");
   check(look("PPSA1") == 1 && !looks && *new_version_report(), "then not again, the report stays");
+  new_version_begin();
+  check(!*new_version_report(), "a later game does not inherit the last report");
+  check(look("PPSA1") == 1 && !looks && *new_version_report(), "the same build reuses its report");
+  imports = 713;
+  missing_base = 1;
+  check(look("PPSA1") == 1 && strstr(r, "sure of 0 of 3") && strstr(r, "not certain"),
+        "a missing base never reuses places from an earlier build");
+  missing_base = 0;
+  check(look("PPSA1") == 1 && looks && strstr(r, "sure of 3 of 3"), "retry after a missing base");
   data[shift + 0x68] ^= 1;
   code[0x9045] ^= 1;
   imports = 711;

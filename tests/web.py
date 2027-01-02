@@ -64,7 +64,7 @@ def end(p):
     return p.wait(10)
 
 
-GTA, PRAGMATA, SH2 = "PPSA38500", "PPSA02530", "PPSA08709"
+GTA, PRAGMATA, SH2, REQUIEM = "PPSA38500", "PPSA02530", "PPSA08709", "PPSA31246"
 if os.path.exists(settings):
     os.remove(settings)
 p = start(GTA)
@@ -79,8 +79,9 @@ titles = sorted(set(subprocess.check_output([server, "--titles"], text=True).spl
 check(code == 200 and sorted(g["title"] for g in state["games"]) == titles, "every game once")
 check(state["live"]["title"] == GTA and state["live"]["rate"] == 41, "the one that runs")
 check(state["live"]["runs"] == "PPSA00001", "and its own title id, for the report")
-check(game(state, PRAGMATA)["usual"] == 0 and game(state, GTA)["usual"] == 1, "what is suggested")
-check(game(state, PRAGMATA)["on"] == 0 and game(state, GTA)["sizes"][0] == 1080, "the usual settings")
+check(game(state, PRAGMATA)["usual"] == 1 and game(state, GTA)["usual"] == 1, "what is suggested")
+check(game(state, PRAGMATA)["on"] == 1 and game(state, GTA)["sizes"][0] == 1080, "the usual settings")
+check(game(state, REQUIEM)["usual"] == 0 and game(state, REQUIEM)["on"] == 0, "Requiem is opt-in")
 check('a "message" with <b>marks</b> and a \\' in state["messages"], "messages come through whole")
 
 for name, value, key, then in (("on", 0, "on", 0), ("sharpness", 70, "sharpness", 70), ("size", 900, "size", 900),
@@ -187,6 +188,12 @@ except OSError:
 check(heard, "what is asked while a game starts is done after it")
 live = json.loads(ask("GET /state")[2])["live"]
 check("could not be set up" in live["what"] and not live["waits"], "a failure is not hidden by a change that waits")
+end(p)
+
+p = start(GTA, "full")
+state = json.loads(ask("GET /state")[2])
+check(state["look"] == ["a" * 7999] and state["firmware"]["report"] == ["b" * 4999] and
+      len(state["notes"]) == 16, "full game and firmware reports fit together without losing text")
 end(p)
 
 p = start(GTA, "newer")

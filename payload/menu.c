@@ -10,10 +10,16 @@
 
 static const menu_live *live;
 static int (*change)(qb_settings);
+static const char *seen_name, *seen_title;
 
 void menu_game(const menu_live *l, int (*c)(qb_settings)) {
   live = l;
   change = c;
+}
+
+void menu_seen(const char *name, const char *title) {
+  seen_name = name;
+  seen_title = title;
 }
 
 /* ---- text that never goes past its room ---- */
@@ -37,9 +43,9 @@ __attribute__((format(printf, 2, 3))) static void add(text *t, const char *forma
   t->at += n;
   t->left -= (size_t)n;
 }
-static void add_string(text *t, const char *s) {
+static void add_string_n(text *t, const char *s, size_t n) {
   add(t, "\"");
-  for (; *s; s++) {
+  for (; n; s++, n--) {
     unsigned char c = (unsigned char)*s;
     if (c == '"' || c == '\\')
       add(t, "\\%c", c);
@@ -47,6 +53,10 @@ static void add_string(text *t, const char *s) {
       add(t, c < ' ' || c > '~' ? "?" : "%c", c);
   }
   add(t, "\"");
+}
+
+static void add_string(text *t, const char *s) {
+  add_string_n(t, s, strlen(s));
 }
 
 /* ---- what is shown ---- */
@@ -123,11 +133,9 @@ static void add_game(text *t, const qb_game *g) {
 static void add_lines(text *t, const char *lines) {
   add(t, "[");
   for (const char *l = lines; *l;) {
-    char line[160];
     size_t n = strcspn(l, "\n");
-    snprintf(line, sizeof line, "%.*s", (int)n, l);
     add(t, l == lines ? "" : ",");
-    add_string(t, line);
+    add_string_n(t, l, n);
     l += n + (l[n] == '\n');
   }
   add(t, "]");
@@ -168,8 +176,22 @@ size_t menu_json(char *to, size_t room) {
   add_firmware(&t);
   add(&t, ",\"look\":"); /* at a version of a game that nobody has added yet */
   add_lines(&t, new_version_report());
+  add(&t, ",\"notes\":["); /* what the last look at a game found */
+  const char *n;
+  for (int i = 0; (n = log_note_line(i)); i++) {
+    add(&t, i ? "," : "");
+    add_string(&t, n);
+  }
+  add(&t, "]");
   if (live)
     add_live(&t);
+  if (seen_title) {
+    add(&t, ",\"seen\":{\"name\":");
+    add_string(&t, seen_name);
+    add(&t, ",\"title\":");
+    add_string(&t, seen_title);
+    add(&t, "}");
+  }
   add(&t, "}");
   return t.full ? 0 : (size_t)(t.at - to);
 }

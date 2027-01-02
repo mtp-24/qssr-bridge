@@ -11,6 +11,7 @@
 
 enum { LEN = 0x35123, PAGE = 0x1000, PIECE = 16 * PAGE };
 static uint8_t *code;
+static uint8_t data[0x2000];
 static uint32_t len, unreadable = ~0u, pauses, bad;
 
 static int read_code(uint64_t at, void *to, size_t n) {
@@ -27,6 +28,12 @@ static int go_on(void) {
   return pauses++ < stop_at;
 }
 static const search_reader reader = {read_code, go_on};
+
+static int read_data(uint64_t at, void *to, size_t n) {
+  memcpy(to, data + (uint32_t)(at - 0x800000), n);
+  return 0;
+}
+static const qb_memory data_mem = {read_data, 0};
 
 static void check(int good, const char *what) {
   bad += !good;
@@ -51,12 +58,16 @@ static void lead(uint32_t from, int after, uint32_t to) {
   int32_t d = (int32_t)(to - from - 4 - (uint32_t)after);
   memcpy(code + from, &d, 4);
 }
+static void rip_to(uint32_t disp_off, uint64_t target) {
+  int32_t d = (int32_t)(target - (0x400000 + disp_off + 4));
+  memcpy(code + disp_off, &d, 4);
+}
 
 static void pretend(void) {
   static const char *const names[] = {"a", "b", "c", "d", "e", "f", "g"};
   static const uint32_t known[7] = {1, 2, 3, 4, 5, 6, 7};
   static qb_mark marks[16];
-  qb_marks all = {names, known, 7, marks, 0};
+  qb_marks all = {names, known, 7, marks, 0, 0, 0};
   qb_found f[7];
   len = LEN;
   srand(6);
@@ -105,7 +116,7 @@ static void pretend(void) {
   check(search_code(&all, &reader, 0x400000, len, f) == -1, "stopped in the middle");
   stop_at = ~0u;
   /* two that stand in one function, behind its beginning, and one with the beginning in it */
-  qb_marks far = {names, known, 1, marks + all.nmarks, 0};
+  qb_marks far = {names, known, 1, marks + all.nmarks, 0, 0, 0};
 
   marks[all.nmarks] = mark(0, 0xc040, 40, -0x40, -1);
   marks[all.nmarks + 1] = mark(0, 0xc080, 40, -0x80, -1);
@@ -116,6 +127,12 @@ static void pretend(void) {
   far.nmarks = 3;
   search_code(&far, &reader, 0x400000, len, f);
   check(f[0].votes == 3 && f[0].direct == 1 && search_is_sure(&f[0]), "sure with the beginning");
+  marks[all.nmarks] = mark(0, 0xc000, 40, 0, -1);
+  marks[all.nmarks + 1] = mark(0, 0xc014, 40, -0x14, -1);
+  marks[all.nmarks + 2] = mark(0, 0xc028, 40, -0x28, -1);
+  search_code(&far, &reader, 0x400000, len, f);
+  check(f[0].votes == 2 && search_is_sure(&f[0]),
+        "an overlapping mark does not hide a separate one");
   unreadable = ~0u;
   search_code(&all, &reader, 0x400000, len, f);
   check(f[5].votes == 1 && f[5].at == 0x21013, "a second search starts afresh");
@@ -124,9 +141,66 @@ static void pretend(void) {
   check(!f[1].votes, "a tiny program");
 }
 
+static void pretend_strings(void) {
+  static const char *const names[] = {"s", "t"};
+  static const uint32_t known[2] = {0x100000, 0x200000}; /* offsets from the program's start */
+  static uint8_t text[10] = {0x74, 0, 0x65, 0, 0x73, 0, 0x74, 0, 0}; /* "test" */
+  static uint8_t absent[4] = {0x61, 0, 0x62, 0};                       /* "ab", not there */
+  static qb_string_mark strs[] = {{0, sizeof text, text}, {1, sizeof absent, absent}};
+  qb_marks sm = {names, known, 2, 0, 0, strs, 2};
+  qb_found f[2] = {0};
+  memset(code, 0, 0x3000);
+  memcpy(data + 0x100, text, sizeof text);
+  code[0x1000] = 0x48, code[0x1001] = 0x8d, code[0x1002] = 0x35; /* lea rsi, [rip+disp] */
+  rip_to(0x1003, 0x800100);
+  code[0x1020] = 0x48, code[0x1021] = 0x89, code[0x1022] = 0x05; /* mov [rip+disp], rax */
+  rip_to(0x1023, 0x400000 + 0x100000);
+  len = PAGE + 1;
+  unreadable = 1;
+  check(search_code(&sm, &reader, 0x400000, len, f) == 1 &&
+            search_strings(&sm, &reader, &data_mem, 0x400000, len, f) == 1,
+        "an unreadable final byte counts as one KB in either scan");
+  len = 0x3000;
+  unreadable = ~0u;
+  search_strings(&sm, &reader, &data_mem, 0x400000, len, f);
+  check(f[0].at == 0x100000 && search_is_sure(&f[0]), "a setting found by its name");
+  check(!f[1].votes, "a name that is not there is not a setting");
+
+  code[0x1100] = 0x48, code[0x1101] = 0x8d, code[0x1102] = 0x35;
+  rip_to(0x1103, 0x800100);
+  code[0x1120] = 0x48, code[0x1121] = 0x89, code[0x1122] = 0x05;
+  rip_to(0x1123, 0x400000 + 0x100000);
+  memset(f, 0, sizeof f);
+  search_strings(&sm, &reader, &data_mem, 0x400000, len, f);
+  check(f[0].votes == 2 && search_is_sure(&f[0]), "repeated uses of a name give it one vote");
+  rip_to(0x1123, 0x400000 + 0x200000);
+  memset(f, 0, sizeof f);
+  search_strings(&sm, &reader, &data_mem, 0x400000, len, f);
+  check(f[0].other && !search_is_sure(&f[0]), "a name that leads to two places is ambiguous");
+
+  /* a lea that crosses a piece boundary is still found */
+  static const char *const bn[] = {"b"};
+  static const uint32_t bk[1] = {0x300000};
+  static uint8_t bt[4] = {0x62, 0, 0, 0}; /* "b" */
+  static qb_string_mark bs[] = {{0, sizeof bt, bt}};
+  qb_marks bm = {bn, bk, 1, 0, 0, bs, 1};
+  qb_found bf[1] = {0};
+  memset(code, 0, PIECE + 0x200);
+  memcpy(data + 0x300, bt, sizeof bt);
+  code[PIECE - 4] = 0x48, code[PIECE - 3] = 0x8d, code[PIECE - 2] = 0x35;
+  rip_to(PIECE - 1, 0x800300);
+  code[PIECE + 0x20] = 0x48, code[PIECE + 0x21] = 0x89, code[PIECE + 0x22] = 0x05;
+  rip_to(PIECE + 0x23, 0x400000 + 0x300000);
+  len = PIECE + 0x200;
+  unreadable = ~0u;
+  search_strings(&bm, &reader, &data_mem, 0x400000, len, bf);
+  check(bf[0].at == 0x300000 && search_is_sure(&bf[0]), "a lea across a piece boundary is found");
+}
+
 int main(int n, char **arg) {
   code = calloc(1, 0x20000000);
   pretend();
+  pretend_strings();
 #ifdef GAME_MARKS
   static qb_found f[QB_MAX_PLACES];
   FILE *in = n > 1 ? fopen(arg[1], "rb") : 0;

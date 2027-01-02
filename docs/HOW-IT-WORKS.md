@@ -62,8 +62,32 @@ agent does it once, at the next controller read, and says so in `served`.
 - Sizes in `core/qssr_sizes.h` are measured, never guessed.
 
 ## A firmware nobody has tried
-A game's version that nobody has added is left alone. If the game brings marks (`games/gta6`), `payload/new_version.c` first
-looks for its known places in there, by reading only, for the report: see "A further version" in ADD-A-GAME.md.
+A game's version that nobody has added is left alone. If the game brings marks, `payload/new_version.c`
+looks for its known places in the running program, by reading only, for the report: see "A further version" in ADD-A-GAME.md.
+The marks are made by `tools/marks.py` from the game's build header and a readable copy of the program. The report names the
+game (its title id and version), and for a controller import that never links it carries the actual slot value, the expected
+function and where the NID actually is, so "another mod" and "a moved import" can be told apart.
+
+Marks from several versions of one game can be combined (`tools/marks.py --combine`): each version's code is a different view,
+so their union covers more addresses (one that no code in version A references may be referenced statically in version B), and
+agreement between marks from *different* versions is stronger than between marks from one.
+
+A setting whose object is made when the program runs is not reached by code at all in the still file: its registration stores
+the object a little after loading the setting's name. For those, `tools/marks.py` anchors the mark on the name text itself
+(`qb_string_mark`): `search_strings` finds `lea rsi,[rip+name]`, then the `mov [rip+addr],rax` right after it, and reports
+`addr`. The name tells the settings apart where their code is identical; its bytes are not game code, so carrying them in a
+mark leaks nothing.
+
+For a new version, the report includes import slots and up to 32 bytes at each confidently matched
+address. An unopposed but uncertain validation site may include an eight-byte sample marked `candidate`.
+These samples help compare builds. Missing sites, changes to object layouts and startup behavior
+can still require a matching program or console test.
+
+Two games on one engine share the engine's code byte for byte (only the linking-dependent bytes differ). `tools/fingerprint.py`
+turns a run of that code into a fingerprint that can be looked for in another game's program: where it fits is the engine's
+plug-in there, and the game's own calls to it can be followed from that point. This was tried once, and it held: a fingerprint
+of Pragmata's plug-in start-up is found, byte for byte, in Resident Evil Requiem's program, so the plug-in's place in a
+same-engine game can be found without the game's own build header.
 
 `payload/firmware.c` decides whether QSSR may run: on the firmwares in its list `known`, always. On any other one,
 `payload/firmware_check.c` looks at the first PS5 game that opens, by reading only:
@@ -78,8 +102,13 @@ comes once. The report on the settings page holds what a developer needs: which 
 number for each library's build (the same number on two firmwares: the same build), and where the start-up code keeps its
 places if it is another one. It holds no code.
 
+A build number does not by itself name a firmware: a backport's `fakelib` can ship a `libSceAgc` built with an older SDK, and
+the same build can appear on several consoles. The library's own SDK words (in its program headers) say what SDK it was built
+with; read those rather than guessing from the build number. Each Sentry issue is one console and one session — its firmware,
+game and library build belong together, not to a global map.
+
 A graphics library that is too old is not the end: a backport may bring a newer one. So on every
-firmware each of our games is looked at again before QSSR goes in (`firmware_suits_game`), which also says which stand-ins its copy needs. GTA 6 and Pragmata are
+firmware each of our games is looked at again before QSSR goes in (`firmware_suits_game`), which also says which stand-ins its copy needs. Games with an `early` step are
 prepared before that can be read; if one of them turns out not to suit, its next start is left as it is.
 
 **The library file.** `core/library_build.c` knows the builds in `QSSR_BUILD_TABLE`. It opens a signed copy, ignores the SDK mark, and
@@ -90,3 +119,23 @@ same. Then add a line to the table, and run `make test-real` with it in the `qss
 
 **To add a firmware** after somebody has seen QSSR work there: add it to `known`, and to the README. If the payload needs more
 from the system than before, raise `NEEDS_VERSION`, so that all is looked at again.
+
+## A game whose title is not in the list
+
+A backport can re-label a game, so its title id is not one of the known ones even though the program is the same. `choose_game`
+(`payload/session.c`) then matches it by program signature, by reading only: the import count, the controller import slot, and
+the game's `checks[]` code fingerprints. If exactly one game matches, that one is adopted under the *running* title (for settings
+and the copy's folder); the normal `check_all()` still runs afterwards as the safety net, so a wrong match is refused before
+anything is written. Games with an `early` step are not matched this way: they change memory before their
+imports can be read, so they stay title-matched.
+
+The signature is exact: it recognises *one specific version* under a different title id, not a newer version. A different
+version has different code, so its import count or `checks[]` bytes differ and it is refused as "another version"; adding it is
+a code change (see ADD-A-GAME.md), the same as before.
+
+## The graphics library's idle state
+
+QSSR touches `libSceAgc` only when it is in the one idle state where QSSR's own start finds nothing left to do; otherwise that
+start would change the game's graphics. `agent/qssr.c` checks `version` (13), `fresh` (0), `ready` (1) and `list` (0). It does
+**not** require `second` to be 0: `second` is a second AGC version a game may have registered (an older SDK's own), not work left
+to do, and the library never writes it. This is what lets a backport whose `libSceAgc` was made with an older SDK run QSSR.

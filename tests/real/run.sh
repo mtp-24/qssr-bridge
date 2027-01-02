@@ -79,6 +79,7 @@ for g in $GAMES; do
   echo $g new-firmware 0
   echo $g old-graphics 0
   case $g in pragmata) ;; *) echo $g all other-region;; esac
+  case $g in pragmata) ;; *) echo $g second-agc 0;; esac
   for n in 0 1 2 3 4 5; do echo $g stage $n; done
   [ $g = gta6 ] && for s in "new-version 0" "late 0" "late-scales 0" "late-cached 0" "rollback 0" "cached 0" \
     "cached 1"; do echo $g $s; done
@@ -105,7 +106,7 @@ for s in game-off game-on other-mode stubborn off-and-mode mode-while-off on-and
   for n in 0 1 2 3 4 5 6 7 8 9 10 11; do echo stellar other-code $n; done; } | run_all
 # Pragmata: its options, an output that is not 4K, films, no GPU programs for PSSR, any order, its
 # memory, and each place in its code that must be as expected
-{ for s in starts-off options not-4k film no-shaders cached late late-cached; do echo pragmata $s 0; done
+{ for s in options not-4k film no-shaders cached late late-cached; do echo pragmata $s 0; done
   for n in 0 1 2 3 4 5 6 7; do echo pragmata random $n; done
   for n in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do echo pragmata other-code $n; done; } | run_all
 # one game after another without sending the payload again: every pair, also the same one twice

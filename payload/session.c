@@ -157,8 +157,8 @@ static int may_look_on(void) {
 }
 /* It is not a version we know, or something else changed it. In a new one we look for what we need.
  * The run marker, if set, stays until then: should the look stop the console, we know. */
-static _Noreturn void leave_version(const char *why) {
-  if (new_version_is(game, title)) {
+static _Noreturn void leave_after_version_look(const char *why, int failed_checks) {
+  if (new_version_is(game, title, failed_checks)) {
     if (undo_early()) /* the search is for the game's own code */
       tell("this start was prepared for QSSR. Close the game and open it again, after the look");
     if (new_version_look(game, title, may_look_on))
@@ -167,12 +167,45 @@ static _Noreturn void leave_version(const char *why) {
   leave_alone(why);
 }
 
+static _Noreturn void leave_version(const char *why) {
+  leave_after_version_look(why, 0);
+}
+
 /* ---- waiting for a game ---- */
 
 static int has_title(const qb_game *g, const char *t) {
   int found = !strcmp(g->title, t);
   for (int i = 0; i < QB_MAX_TITLES && g->other_titles[i]; i++)
     found |= !strcmp(g->other_titles[i], t);
+  return found;
+}
+
+/* An unknown title runs. Its program is read (only): if it is exactly one game we know, that one
+ * is chosen and "the game" is set to it. 0 = not known, or not the only one. Games with an `early`
+ * step are not matched this way: their memory is changed before their imports can be read. */
+static const qb_game *match_unknown(int pid, const char *title) {
+  process_facts facts;
+  process_choose(pid, title);
+  if (process_look_pid(pid, &facts) || !facts.base || !facts.imports)
+    return 0;
+  const qb_game *found = 0;
+  for (int i = 0; qb_games[i]; i++) {
+    const qb_game *g = qb_games[i];
+    const qb_hook *pad = &g->hooks[g->nhooks - 1]; /* the controller read */
+    int ok = !g->early && g->imports == facts.imports && pad->nid &&
+             process_import_is(pad->off, pad->nid);
+    for (int k = 0; ok && k < g->nchecks; k++) {
+      const qb_check *c = &g->checks[k];
+      uint8_t now[sizeof c->bytes];
+      ok = !read_surely(&process_code, facts.base + c->off, now, sizeof now) &&
+           !memcmp(now, c->bytes, sizeof now);
+    }
+    if (!ok)
+      continue;
+    if (found)
+      return 0; /* two games agree: too much to know by this alone */
+    found = g;
+  }
   return found;
 }
 
@@ -186,17 +219,28 @@ static void choose_game(void) {
       titles[n++] = qb_games[i]->other_titles[k];
   }
   while ((pid = process_find(titles, title, other)) <= 0) {
-    if (pid == 0 && other[0] && strcmp(other, told)) {
-      if (!told[0] && first)
-        tell("%s is not a game this knows. Waiting for one", other);
-      say("running: %s", other);
-      memcpy(told, other, sizeof told);
+    if (pid == 0 && other[0]) {
+      int upid = process_pid_of(other);
+      game = upid > 0 ? match_unknown(upid, other) : 0;
+      if (game) {
+        say("%s is %s, known by its program", other, game->name);
+        log_note_reset();
+        strlcpy(title, other, sizeof title);
+        return;
+      }
+      if (strcmp(other, told)) {
+        if (!told[0] && first)
+          tell("%s is not a game this knows. Waiting for one", other);
+        say("running: %s", other);
+        memcpy(told, other, sizeof told);
+      }
     } else if (pid == 0 && !other[0] && !waiting++) {
       first ? tell("ready: open your game now") : say("waiting for the next game");
     }
     web_wait(50); /* GTA 6 has to be seen early */
   }
   process_choose(pid, title);
+  log_note_reset();
   for (int i = 0; i < QB_MAX_GAMES && qb_games[i]; i++)
     if (has_title(qb_games[i], title))
       game = qb_games[i];
@@ -270,9 +314,15 @@ static void wait_for_imports(void) {
   uint64_t until = now_ms() + 120000, base = 0;
   for (int good = 0; good < LOOKS;) {
     uint64_t now = 0;
-    if (now_ms() > until)
+    if (now_ms() > until) {
+      uint64_t want = place.base ? process_function(c->library, c->nid) : 0;
+      int unread = process_data.read(place.base + c->off, &now, 8);
+      log_note("controller import: %s slot 0x%x holds 0x%lx, expected 0x%lx, the nid is at 0x%x%s",
+               c->name, c->off, (long)now, (long)want, c->nid ? process_import_find(c->nid) : 0,
+               unread ? " (can't be read)" : "");
       leave_version("the game's controller import is not as expected: another mod? "
                     "QSSR stays off");
+    }
     wait(500);
     place.base = process_base();
     uint64_t want = place.base ? process_function(c->library, c->nid) : 0;
@@ -290,7 +340,7 @@ static void wait_for_imports(void) {
 static const char *check_sdk(void) {
   if (program_sdk(&place, controller()->off, sdk))
     return "the game does not say which SDK it was made with. QSSR stays off";
-  say("the game's SDK words: %08x %08x", sdk[0], sdk[1]);
+  log_note("the game's SDK words: %08x %08x", sdk[0], sdk[1]);
   return 0;
 }
 
@@ -298,7 +348,7 @@ static const char *check_hooks(void) {
   for (int i = 0; i < game->nhooks; i++) {
     const qb_hook *h = &game->hooks[i];
     if (h->nid && !process_import_is(h->off, h->nid)) {
-      say("%s is not at 0x%x", h->name, h->off);
+      log_note("%s is not at 0x%x", h->name, h->off);
       return "another version of the game than the one this knows. QSSR stays off";
     }
     if (!h->library) {
@@ -309,10 +359,10 @@ static const char *check_hooks(void) {
     int kind = program_import(&place, h, function, &stock[i]);
     /* a stub that links itself would take our hook out */
     real[i] = kind == IMPORT_NOT_LINKED && function ? function : stock[i];
-    if (kind == IMPORT_NOT_LINKED || kind == IMPORT_ANSWERS_0)
-      say("%s: %s, at 0x%lx in the program", h->name,
-          kind == IMPORT_ANSWERS_0 ? "always answers 0" : "not linked yet",
-          (long)(stock[i] - place.base));
+    if (kind == IMPORT_NOT_LINKED || kind == IMPORT_BACKPORT)
+      log_note("%s: %s, at 0x%lx in the program", h->name,
+               kind == IMPORT_BACKPORT ? "a backport's own function" : "not linked yet",
+               (long)(stock[i] - place.base));
   }
   return hooks_check(game, &place, stock);
 }
@@ -324,7 +374,7 @@ static const char *check_code(void) {
     if (read_surely(&process_code, place.base + c->off, now, sizeof now))
       return "the game's code can't be read. QSSR stays off";
     if (memcmp(now, c->bytes, sizeof now)) {
-      say("the code at 0x%x is another", c->off);
+      log_note("the code at 0x%x is another", c->off);
       return "another version of the game than the one this knows. QSSR stays off";
     }
   }
@@ -356,8 +406,8 @@ static const char *find_functions(functions *f) {
     if (!all[i])
       return "a system function was not found. QSSR stays off";
   const char *why = agc_find(&process_code, f->agc, f->agc_init, &agc_places);
-  say("sceAgcInit at 0x%lx, its version at 0x%x, code ends at 0x%x", (long)(f->agc_init - f->agc),
-      agc_places.version, agc_places.code_end);
+  log_note("sceAgcInit at 0x%lx, its version at 0x%x, code ends at 0x%x",
+           (long)(f->agc_init - f->agc), agc_places.version, agc_places.code_end);
   return why;
 }
 
@@ -381,8 +431,10 @@ static void check_all(functions *f) {
       unsuited = 0;
     leave_alone(why ? why : "this game has what QSSR needs now: close it and open it again");
   }
-  if ((why = check_sdk()) || (why = check_hooks()) || (why = check_code()))
+  if ((why = check_sdk()))
     leave_version(why);
+  if ((why = check_hooks()) || (why = check_code()))
+    leave_after_version_look(why, 1);
   if ((why = firmware_suits_game(&stand_ins, &is_certain))) {
     if (is_certain && process_alive() == 1 && undo_early())
       tell(
@@ -903,8 +955,26 @@ static _Noreturn void watch(uint64_t library, int connected) {
     watch_rate(&w, &s.common);
     if (connected)
       watch_oddities(&w, &s.common);
-    if (session_stage >= 4 && !w.is_on && !w.told_wait && now_ms() - from > 120000) {
+    if (session_stage >= 4 && !w.is_on && !w.told_wait && now_ms() - from > 30000) {
       w.told_wait = 1;
+      if (s.common.step < QB_READY) {
+        uint64_t agc = process_library(AGC_LIBRARY);
+        uint32_t version = 0, second = 0;
+        uint8_t ready = 0, fresh = 0;
+        uint64_t list = 0;
+        read_surely(&process_data, agc + agc_places.version, &version, 4);
+        read_surely(&process_data, agc + agc_places.second, &second, 4);
+        read_surely(&process_data, agc + agc_places.ready, &ready, 1);
+        read_surely(&process_data, agc + agc_places.fresh, &fresh, 1);
+        read_surely(&process_data, agc + agc_places.list, &list, 8);
+        log_note("QSSR is still getting ready: step %u, error 0x%x (%s, %s, field %u)",
+                 s.common.step, s.common.error,
+                 s.common.error & 2 ? "libSceAgc fits" : "libSceAgc does not fit",
+                 s.common.error & 1 ? "the game is ready" : "the game is not ready",
+                 s.common.error >> 2);
+        log_note("libSceAgc state: version %u, second %u, ready %u, fresh %u, list %lx", version,
+                 second, ready, fresh, (long)list);
+      }
       if ((s.common.want && !is_stock(&s.common)) || s.common.step < QB_READY)
         tell("QSSR is still waiting for the game: load your save");
     }
@@ -954,11 +1024,16 @@ _Noreturn void session_run(void) {
   unsure = 0;
   game = 0;
   choose_game();
+  /* who the notes below are about, also when the game is refused later */
+  new_version_begin();
+  log_note("%s %s", game->name, title);
+  menu_seen(game->name, title);
   do_early();
   say("%s (%s)", game->name, title); /* after it: writing the log takes time */
   if (session_stage == 0)
     only_wait("stage 0: play a little, open the menu, change area");
   choose_version();
+  log_note("comparison profile: %s", game->version);
   wait_for_imports();
   check_all(&f);
 

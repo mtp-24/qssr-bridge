@@ -59,7 +59,15 @@ int main(int n, char **arg) {
   if (n > 2 && !strcmp(arg[2], "lacks"))
     firmware = (firmware_facts){FIRMWARE_FAILED, "4.03", "something is missing",
                                 "line \"one\"\nmissing: +R3\\/<b>\nlast"};
-  else if (n > 2 && !strcmp(arg[2], "newer"))
+  else if (n > 2 && !strcmp(arg[2], "full")) {
+    static char report[8000];
+    memset(report, 'a', sizeof report - 1);
+    memset(firmware.report, 'b', sizeof firmware.report - 1);
+    newer = report;
+    for (int i = 0; i < 16; i++)
+      log_note("%0180d", i);
+    live.game = 0;
+  } else if (n > 2 && !strcmp(arg[2], "newer"))
     newer = "GTA 6 PPSA01547, version 01.003.001, 727 imports, compared with 01.002.001\n"
             "sure of 44 of 46 places\nEXECUTE 61f9980 2, LAST -\n",
     live.game = 0;

@@ -50,10 +50,10 @@ int program_import(const qb_place *p, const qb_hook *h, uint64_t function, uint6
   memcpy(&distance, c + 2, 4);
   /* jmp [slot], and the slot leads to the instruction after it */
   int links_itself = c[0] == 0xff && c[1] == 0x25 && now + (uint64_t)(int64_t)distance == slot;
-  /* xor eax, eax; ret */
-  int answers_0 = h->may_answer_0 && !memcmp(c + BEFORE, "\x31\xc0\xc3", 3);
-  if (!links_itself && !answers_0)
+  /* a backport may put its own function here, not only a "return 0": the import table already
+   * told us this slot is the one we want */
+  if (!links_itself && !h->may_answer_0)
     return IMPORT_ODD;
   *stock = now;
-  return links_itself ? IMPORT_NOT_LINKED : IMPORT_ANSWERS_0;
+  return links_itself ? IMPORT_NOT_LINKED : IMPORT_BACKPORT;
 }
