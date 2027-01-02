@@ -93,6 +93,7 @@ typedef struct {
   const char *volatile refusal;
   uint32_t images[QB_IMAGES][8]; /* the last frame's image descriptors */
   uint32_t width, height;        /* and the size it was drawn at */
+  qssr_size runtime_size;        /* optional override set by agent; zero = use qb_size */
 } qb_state;
 
 /* Each part is one more than what is asked for, and 0 when nothing is. `n` counts the requests,
@@ -105,6 +106,11 @@ extern __attribute__((visibility("hidden"))) qb_state *qb_slot; /* agent.ld says
 extern __attribute__((visibility("hidden"))) uint8_t qssr_base[];
 extern __attribute__((visibility("hidden"))) const qssr_size qb_size; /* each agent.c sets it */
 #define qb (*qb_slot)
+#ifdef QB_DYNAMIC_SIZE
+#define QB_SIZE (*(qb.runtime_size.out_w ? &qb.runtime_size : &qb_size))
+#else
+#define QB_SIZE qb_size
+#endif
 
 /* One picture for QSSR. Every game's code fills this in from what the game would give the Pro's
  * upscaler. */

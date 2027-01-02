@@ -74,7 +74,7 @@ static int wait_for_graphics(int game_is_ready, uint64_t keep_free) {
   int e = qb.available(0, qb.direct_memory, PAGE_64K, &at, &qb.free_memory);
   if (e)
     return qb_give_up("the free memory can't be read", (uint32_t)e);
-  if (qb.free_memory < qb_size.context_size + keep_free)
+  if (qb.free_memory < QB_SIZE.context_size + keep_free)
     return qb_give_up("too little free memory", (uint32_t)(qb.free_memory >> 20));
   qb.step = QB_START_QSSR;
   return QB_AGAIN;
@@ -132,13 +132,13 @@ static int gpu_may(uint64_t at, uint32_t need) {
 static int make_context(void) {
   memory_need need[2] = {{0}}; /* twice the size: the library may know more fields */
   memory_block block = {0};
-  context_parameters par = {.out_w = (uint16_t)qb_size.out_w, .out_h = (uint16_t)qb_size.out_h};
+  context_parameters par = {.out_w = (uint16_t)QB_SIZE.out_w, .out_h = (uint16_t)QB_SIZE.out_h};
   context_settings set = {.kind = 4,
-                          .in_w = (uint16_t)qb_size.in_w,
-                          .in_h = (uint16_t)qb_size.in_h,
+                          .in_w = (uint16_t)QB_SIZE.in_w,
+                          .in_h = (uint16_t)QB_SIZE.in_h,
                           .option = -1,
                           .one = 1};
-  uint64_t context = 0, size = qb_size.context_size;
+  uint64_t context = 0, size = QB_SIZE.context_size;
   int e = ((int (*)(void *, void *, void *))(qssr_base + QSSR_CONTEXT_NEED))(need, &par, &set);
   if (e || need[0].size != size || need[0].align != PAGE_64K || need[0].blocks != 1)
     return qb_give_up("QSSR asks for another amount of memory", (uint32_t)e);
@@ -152,10 +152,10 @@ static int make_context(void) {
   par.nblocks = 1;
   e = ((int (*)(void *, void *, void *))(qssr_base + QSSR_CONTEXT_CREATE))(&context, &par, &set);
   qb.context = context;
-  if (e || context < qb_size.context_off || (context - qb_size.context_off) & (PAGE_64K - 1))
+  if (e || context < QB_SIZE.context_off || (context - QB_SIZE.context_off) & (PAGE_64K - 1))
     return qb_give_up("QSSR's context could not be made", (uint32_t)e);
 
-  uint64_t memory = context - qb_size.context_off, lib = (uint64_t)qssr_base;
+  uint64_t memory = context - QB_SIZE.context_off, lib = (uint64_t)qssr_base;
   uint64_t agc = (uint64_t)qb.agc;
   if (!gpu_may(lib + QSSR_PROGRAMS_FIRST, GPU_READ) || !gpu_may(lib + QSSR_PROGRAMS_LAST, GPU_READ))
     return qb_give_up("the GPU may not run QSSR's programs", 0);
@@ -227,10 +227,10 @@ typedef struct {
 } command_buffer;
 
 const char *qb_frame_problem(const qb_frame *f) {
-  if (f->width > qb_size.in_w || f->height > qb_size.in_h || f->width * 5 < qb_size.out_w ||
-      f->height * 5 < qb_size.out_h)
+  if (f->width > QB_SIZE.in_w || f->height > QB_SIZE.in_h || f->width * 5 < QB_SIZE.out_w ||
+      f->height * 5 < QB_SIZE.out_h)
     return "render size outside QSSR's range";
-  if (!qb_image_fits(f->images[QB_IMAGE_OUTPUT], qb_size.out_w, qb_size.out_h))
+  if (!qb_image_fits(f->images[QB_IMAGE_OUTPUT], QB_SIZE.out_w, QB_SIZE.out_h))
     return "the output image is missing or too small";
   for (int i = QB_IMAGE_COLOUR; i < QB_IMAGES; i++)
     if (!qb_image_fits(f->images[i], f->width, f->height))
@@ -274,8 +274,8 @@ const char *qb_record(const qb_frame *f, uint32_t *at) {
   d.far = f->far;
   d.reset = f->reset != 0;
   d.flags = FLAG_REVERSED_DEPTH;
-  uint32_t sharpness = qb.sharpness, groups = qb_size.groups; /* read once: a button changes it */
-  if (sharpness && sharpness <= QB_SHARPEST && qb_size.out_h == 2160) {
+  uint32_t sharpness = qb.sharpness, groups = QB_SIZE.groups; /* read once: a button changes it */
+  if (sharpness && sharpness <= QB_SHARPEST && QB_SIZE.out_h == 2160) {
     d.flags |= FLAG_SHARPEN;
     d.sharpness = (float)sharpness / QB_SHARPEST;
     groups += SHARPEN_GROUPS;
@@ -297,7 +297,7 @@ const char *qb_record(const qb_frame *f, uint32_t *at) {
     qb.code = c.at;
     return c.bad;
   }
-  if (c.dispatches != qb_size.dispatches || c.groups != groups || c.signals != QSSR_SIGNALS ||
+  if (c.dispatches != QB_SIZE.dispatches || c.groups != groups || c.signals != QSSR_SIGNALS ||
       c.waits != QSSR_WAITS)
     return "not the commands measured for this size";
   return 0;

@@ -68,7 +68,7 @@ int pssr1_mipmap_bias(void *context, float *bias, uint32_t width, uint32_t heigh
   (void)context, (void)height;
   if (!bias || !width)
     return E_ARGUMENT;
-  double ratio = (double)width / qb_size.out_w, one = 1, log;
+  double ratio = (double)width / QB_SIZE.out_w, one = 1, log;
   __asm__("fldl %1; fldl %2; fyl2x; fstpl %0" : "=m"(log) : "m"(one), "m"(ratio) : "st", "st(1)");
   *bias = (float)log - 1;
   return 0;
