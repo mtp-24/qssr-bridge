@@ -44,6 +44,11 @@ static int change(qb_settings s) {
 }
 
 int main(int n, char **arg) {
+  if (n == 2 && !strcmp(arg[1], "--titles")) {
+    for (int i = 0; qb_games[i]; i++)
+      puts(qb_games[i]->title);
+    return 0;
+  }
   signal(SIGPIPE, SIG_IGN);
   if (log_open())
     return 1;

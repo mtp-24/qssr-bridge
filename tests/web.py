@@ -75,7 +75,8 @@ check("frame-ancestors 'none'" in head and "Access-Control" not in head, "and no
 check(ask("GET /", pieces=9)[0] == 200, "a request in pieces")
 code, _, body = ask("GET /state")
 state = json.loads(body)
-check(code == 200 and len({g["title"] for g in state["games"]}) == len(state["games"]) == 5, "every game once")
+titles = sorted(set(subprocess.check_output([server, "--titles"], text=True).splitlines()))
+check(code == 200 and sorted(g["title"] for g in state["games"]) == titles, "every game once")
 check(state["live"]["title"] == GTA and state["live"]["rate"] == 41, "the one that runs")
 check(state["live"]["runs"] == "PPSA00001", "and its own title id, for the report")
 check(game(state, PRAGMATA)["usual"] == 0 and game(state, GTA)["usual"] == 1, "what is suggested")
@@ -168,7 +169,7 @@ check(end(p) == 0, "and no mistake in memory")
 
 p = start()
 state = json.loads(ask("GET /state")[2])
-check("live" not in state and len(state["games"]) == 5, "no game runs")
+check("live" not in state and sorted(g["title"] for g in state["games"]) == titles, "no game runs")
 check(put(SH2, "sharpness", 100)[0] == 200 and f"{SH2} sharpness=100 " in open(settings).read(), "settings for later")
 check(end(p) == 0, "a clean end")
 
