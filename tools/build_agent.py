@@ -52,7 +52,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         folder, objects = Path(folder), []
         for source in SHARED + ours:
-            obj = folder / (source.replace("/", "_") + ".o")
+            obj = folder / (source.replace("/", "_").replace("\\", "_") + ".o")
             objects.append(obj)
             run(tool("clang"), *FLAGS, "-Iagent/include", f'-DQB_BUILD_HEADER="{header}"', *defines,
                 "-c", source, "-o", obj)

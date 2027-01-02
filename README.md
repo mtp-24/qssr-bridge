@@ -15,6 +15,7 @@ to 53, and Stellar Blade mostly at 63 to 80 instead of 54 to 65 (the second figu
 |---|---|---|---|
 | [FF7 Rebirth](docs/FF7-REBIRTH.md) | 01.080 (PPSA08668) | **Performance mode only**: up to 1080p, made into 4K | runs, December 2026 |
 | [GTA 6](docs/GTA-6.md) | 01.002.001 (PPSA38500) | 1080p made into 4K | runs, December 2026 |
+| [Monster Hunter Wilds](docs/MH-WILDS.md) | 01.041.040 (PPSA07862) | 1536x864 made into 4K (864p, 1080p, or 720p) | runs, January 2027 (FW 13.60) |
 | [Pragmata](docs/PRAGMATA.md) | 01.200.000 (PPSA02530) | 1536x864 made into 4K | runs, but about 10 % slower than without and no better: **starts off**, December 2026 |
 | [Silent Hill 2](docs/SILENT-HILL-2.md) | 01.006 (PPSA08709), backport | up to 1080p, made into 4K | runs, December 2026 |
 | | 01.006, original | the same | untested |
@@ -38,7 +39,7 @@ first looks whether all is there, see below.
 4. Open the game. QSSR switches itself on and says so, except in Pragmata, where it waits for the button. In FF7 Rebirth that is about half a minute after the game starts
    reading the controller, often still at the title. In GTA 6 it is once the game draws its world.
 
-**GTA 6 and Pragmata must be opened after the payload is sent.** FF7 Rebirth may be open already.
+**GTA 6, Monster Hunter Wilds and Pragmata must be opened after the payload is sent.** FF7 Rebirth may be open already.
 
 The payload stays loaded. When a game closes, it waits for the next one. Send it again only after a restart of the
 console. After a crash it stops and says so: then restart the console and send it again. To have it at every start, add it to the
@@ -46,7 +47,7 @@ autoload list of your payload manager.
 
 **L3 + D-pad Left** (hold the left stick in, press left) switches QSSR off and on in every game.
 **L3 + D-pad Up and Down** make QSSR's picture sharper and softer, in steps of 10 %. It starts without sharpening.
-**L3 + D-pad Right** takes the next drawing size: 1080p, 900p, 720p or stock 1440p without QSSR in GTA 6, 864p, 1080p or 720p in Pragmata. The other
+**L3 + D-pad Right** takes the next drawing size: 1080p, 900p, 720p or stock 1440p without QSSR in GTA 6, 864p, 1080p or 720p in Pragmata and Monster Hunter Wilds. The other
 games have no choice yet. The games do not see the D-pad while L3 is held. In GTA 6 the size can change 12 times before the game has to be opened again. All choices are kept for each game, also after a restart, in
 `/data/qssr-bridge/settings.txt`. Delete the file to go back to the usual settings.
 

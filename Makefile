@@ -31,7 +31,7 @@ $(STAND_INS): agent/stand_ins.c core/qssr_library.h tools/build_stand_ins.py too
 define agent_rule
 build/agents/$(1)_$(2).h: games/$(1)/agent.c games/$(1)/agent.h games/$(1)/build_$(2).h \
     $(wildcard games/$(1)/*.h agent/*) $(wildcard agent/include/*) core/qssr_library.h core/qssr_sizes.h tools/build_agent.py
-	python3 tools/build_agent.py games/$(1) $(2) $$@ $(AGENT_OPTIONS)
+	python3 tools/build_agent.py games/$(1) $(2) $$@ $(if $(filter mh_wilds,$(1)),-DQB_DYNAMIC_SIZE) $(AGENT_OPTIONS)
 endef
 $(foreach v,$(VERSIONS),$(eval $(call agent_rule,$(patsubst games/%/,%,$(dir $(v))),$(patsubst build_%.h,%,$(notdir $(v))))))
 
